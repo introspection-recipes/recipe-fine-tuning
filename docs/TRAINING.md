@@ -107,7 +107,7 @@ and promotes, and it records enough to reproduce itself:
 | `files` | ids of the run's files in `/v1/files` (below); the row never holds data itself |
 | `counts` | rows per split, per verdict, per target source, skipped and why |
 | `status` | `pending`, `building`, `training`, `promoting`, `evaluating`, `succeeded`, `failed`, `cancelled` |
-| `task_id` | the task that executes it |
+| `task_id` | the process task that executes it |
 | `provider_ref` | the provider's session or job id, and checkpoint names |
 | `model_endpoint_id` | the trained model, once promoted |
 | `scores` | the headline only (base vs tuned pass rate); the per-case results are a file |
@@ -134,27 +134,54 @@ It follows the platform's CRUD rules:
 - **Execution:** `POST` records intent and kicks a task, which does everything fallible. No
   `/train` or `/promote` verbs.
 
-### 4. Execution: a Restate workflow per run, one adapter per provider
+### 4. Execution: Restate orchestrates, a `runtime-process` sandbox does the work
 
-Training is external, long and fallible, so it never runs on the request. `POST /v1/training-runs`
-validates the spec, writes the row as `pending` and one-way `.send()`s the `training_run` workflow,
-keyed by the run id. That workflow uses the provider's own SDK to create and drive the
-provider-side training resource, and it updates the row as it goes.
+Training is external, long and fallible, so it never runs on the request. It also never runs in the
+Restate worker: the workflow touches no conversation data and holds no provider key. It starts one
+sandbox and records what the sandbox reports.
 
 ```
-POST /v1/training-runs ──► training_runs row (pending) ──.send()──► training_run[run_id]  (DP worker)
-                                                                     │
-  1 build      process   sandbox task: annotations → files            │ status: building
-  2 open       ctx.run   adapter.open(spec)  → provider session id   │ status: training
-  3 train      ctx.run   adapter.step(batch) per step, journaled;    │ provider_ref, step
-                         adapter.checkpoint() every N steps          │
-  4 promote    ctx.run   adapter.export() → model + `llm` endpoint   │ status: promoting
-  5 evaluate   ctx.run   holdout suite: base vs tuned                │ status: evaluating, scores
-  6 close      ctx.run   adapter.close(outcome)                      ▼ status: succeeded / failed
+POST /v1/training-runs ─► training_runs row (pending) ─.send()─► training_run[run_id]   Restate, DP worker
+                                                                    │ 1 create the process task, journaled once
+                                                                    │ 2 await its RESULT, set status from progress
+                                                                    │ 3 write file ids, model endpoint, scores to the row
+                                                                    ▼
+                                  process task: runtime-process image, script_ref "training-run"
+                                    build (optional)  read annotations via the DP API → snapshot + dataset files
+                                    train             provider SDK over the egress → metrics + checkpoints files
+                                    export            sampler weights → provider model; RESULT names it
+                                    evaluate          holdout suite, base vs tuned → eval file
 ```
 
-**One interface, two SDKs.** Fireworks' `fireworks.training.sdk` and Thinking Machines' `tinker`
-expose the same training surface:
+**The sandbox is the existing process runtime.** `runtime-process` runs a baked script by
+`script_ref` with a `ScriptContext`:
+- **Data:** a script reads platform data through the Data Plane API under the sandbox's locator
+  token and never holds database credentials.
+- **Providers:** it reaches a model provider through the sandbox egress, which exchanges the
+  locator and adds the provider credential.
+
+Training is one more baked script, `training-run`, in an image variant with both providers' SDKs
+preinstalled: `fireworks-ai[training]` and `tinker`. No new API surface or runtime kind is needed.
+
+**Keys go through the egress, scoped to the run's project.** The script builds the SDK client
+with a placeholder key and sends provider traffic through `INTROSPECTION_EGRESS_URL`. For that
+session, the egress adds the credential of the `training` endpoint the run names:
+- Fireworks: `api.fireworks.ai`.
+- Tinker: its API host.
+
+The key exists only in the Control Plane's credential store and in the egress for that one session.
+The sandbox, the script and the worker never see it.
+
+**Preprocessing is optional.** A spec either builds or points at a dataset that already exists:
+
+| Spec says | The script |
+| --- | --- |
+| `select:` (labels, mapping, holdout) | builds: reads the annotations and spans through the DP API, writes the `snapshot` and `dataset` files |
+| `dataset_file_id:` | skips the build and trains on that file from the Files API, as uploaded or from an earlier run |
+
+**One loop, one adapter per provider.** Fireworks' `fireworks.training.sdk` and Thinking Machines'
+`tinker` expose the same training surface. The script holds one loop over a small adapter, picked by
+the `training` endpoint's `provider`:
 
 | | Fireworks | Tinker |
 | --- | --- | --- |
@@ -162,48 +189,43 @@ expose the same training surface:
 | open | `create_lora_training_client(base_model, rank)` | `create_lora_training_client(base_model, rank).result()` |
 | step | `forward_backward(datums, "cross_entropy")`, `optim_step(AdamParams)` | the same |
 | resume point | `save_state(name)` | `save_state(name)` |
-| export | `save_weights_for_sampler(name)`, then `FireworksClient.promote_session_checkpoint` → a deployable model | `save_weights_for_sampler(name)` → a `tinker://` path; `save_weights_external` for Hugging Face format |
+| export | `save_weights_for_sampler(name)`, then `promote_session_checkpoint` → a deployable model | `save_weights_for_sampler(name)` → a `tinker://` path |
 | close | delete the training session | `close("success" \| "errored")` |
-
-The worker therefore holds one loop and a small adapter per provider:
 
 ```python
 class TrainingAdapter(Protocol):
-    def open(self, spec: TrainingSpec) -> ProviderSession: ...                  # session id, tokenizer
+    def open(self, spec: TrainingSpec) -> ProviderSession: ...
     def step(self, session: ProviderSession, batch: list[Datum]) -> StepMetrics: ...
-    def checkpoint(self, session: ProviderSession, name: str) -> str: ...        # resumable path
+    def checkpoint(self, session: ProviderSession, name: str) -> str: ...
     def resume(self, spec: TrainingSpec, path: str) -> ProviderSession: ...
-    def export(self, session: ProviderSession, name: str) -> TrainedModel: ...   # model id + serving base URL
+    def export(self, session: ProviderSession, name: str) -> TrainedModel: ...
     def close(self, session: ProviderSession, outcome: RunOutcome) -> None: ...
 ```
 
-- **The adapter is picked by the provider endpoint's `provider` field.** A third provider with the
-  same surface is one more adapter, with no schema change.
-- **Preprocessing runs in a sandbox, as observation synthesis does.** Step 1 dispatches a
-  `process` task (`kind: process`, a baked script, `script_ref: training-build`). That task reads
-  the annotations under the spec, renders each row with the base model's chat template, weights
-  only the reply tokens, and writes the `snapshot` and `dataset` files. The worker itself never
-  parses conversation content. The tokenized rows are provider-free, so the same files feed either
-  adapter, the way `router_training/tinker_sft.py` builds its `Datum`s.
-- **Retries and resumes are safe:**
-  - A retried step re-runs only from the last journaled step.
-  - A restarted workflow resumes from the last `checkpoint` path in its state, never from step 0.
-  - The provider session id is journaled before the first step, so a replay never opens a
-    second, billable session.
-- **The key never reaches the worker's memory.** The worker calls the provider host through the
-  egress gateway, which adds the credential from the provider endpoint, as it does for an `llm`
-  endpoint. The SDK is constructed with a placeholder key. No vendor credential is stored on the
-  Data Plane.
-- **The tokenizer** comes from the provider (`training_client.get_tokenizer()` on Tinker) or from
-  a Hugging Face mirror baked into the worker image, never fetched ad hoc.
-- **Cancellation:** `/cancel` sets the row to `cancelling`, and the workflow reads it between
-  steps, saves a checkpoint and closes the provider session.
-- **Adoption stays the owner's step.** The workflow ends at `succeeded` with the trained model's
-  endpoint and scores. Pointing a runtime's `ai.model` at it, or starting an experiment with base
-  and tuned arms scored by the Recipe's judges, is something the owner chooses.
+Rows are rendered once, with the base model's chat template and only the reply tokens weighted,
+so the same `dataset` file feeds either adapter. `router_training/tinker_sft.py` in this
+repository is that loop for Tinker.
 
-This repository's `training/router_training` is the same loop run by hand: `build_dataset` is
-step 1, and `train` with `provider: fireworks` or `provider: tinker` is steps 2–4.
+**Retries resume, never restart.** The script appends each checkpoint path to the run's
+`checkpoints` file as it saves it. A process task the workflow retries reads that file and resumes
+from the last checkpoint, never from step 0. The provider session id goes in the same file before
+the first step, so a retry never opens a second, billable session.
+
+**Restate's part is small and journaled:**
+1. Create the process task, once.
+2. Wait for its RESULT.
+3. Write the outcome to the row.
+
+`/cancel` sets the row to `cancelling`. The script reads that between steps, saves a checkpoint and
+closes the provider session.
+
+**Adoption stays the owner's step.** The run ends at `succeeded` with the trained model and its
+scores. Registering the model as an `llm` endpoint, pointing a runtime's `ai.model` at it, or
+starting an experiment with base and tuned arms scored by the Recipe's judges is something the
+owner chooses.
+
+This repository's `training/router_training` is the same script run by hand: `build_dataset` is
+the optional build, and `train` with `provider: fireworks` or `provider: tinker` is the loop.
 
 ## Open questions for review
 
