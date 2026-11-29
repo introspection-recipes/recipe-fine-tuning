@@ -243,6 +243,63 @@ owner chooses.
 This repository's `training/router_training` is the same script run by hand: `build_dataset` is
 the optional build, and `train` with `provider: fireworks` or `provider: tinker` is the loop.
 
+## Serving the trained model: the agent routes to it once it is ready
+
+The owner never edits the agent to adopt a model. The agent names its base model, and the platform
+routes it to the tuned model once that model can serve:
+
+```yaml
+# agents/agent.yaml: unchanged by training
+ai:
+  model: fireworks/accounts/fireworks/models/muse-glimmer-30b
+```
+
+A succeeded run whose model has been **adopted** for a runtime and environment adds a model route:
+`fireworks/accounts/fireworks/models/muse-glimmer-30b` becomes
+`fireworks/accounts/<account>/models/muse-starter-sl-<training id>`. The route is resolved into the
+spawn context, so the next session uses the tuned model and the agent YAML still names its base.
+The route switches on only when the provider says the model is servable. Until then, and after
+the owner removes it, the agent runs on the base model.
+
+What exists, what was checked, and what is missing:
+
+| Piece | State |
+| --- | --- |
+| Pi's `fireworks` provider: OpenAI-compatible chat at `api.fireworks.ai/inference/v1`, keyed by `FIREWORKS_API_KEY` | built into Pi. **Checked:** this Recipe, switched to `fireworks/accounts/fireworks/models/glm-5p3-flash`, answered three prompts through `introspection local` |
+| Reaching `api.fireworks.ai` from a sandbox | BYOK: an `llm` endpoint for the host, plus a `FIREWORKS_API_KEY` credential variable the sandbox gets as a placeholder, which the egress swaps for the key. **Unchecked on a runtime** |
+| A model id Pi's catalog does not list (`muse-glimmer-30b`, any trained model) | **missing.** `buildModel` throws `Unknown Pi model`. Resolve an unlisted `fireworks/accounts/<a>/models/<m>` by cloning Fireworks' `openai-completions` template, with context length and price from the trained-model record |
+| The model can serve | **a provider step.** A Fireworks LoRA add-on needs a deployment, or serverless Specialized Model Inference where its base supports it. Glimmer 30B has `supportsServerless: false`, so a trained Glimmer adapter is `READY` but answers 404 until deployed |
+| Managed (gateway) mode | **missing.** `llm-proxy` has no Fireworks backend and `MANAGED_LLM_PROVIDERS` no `FIREWORKS_API_KEY`. BYOK needs neither |
+| Tinker | a `tinker://` sampler path is sampled through Tinker's SDK, not a chat API. Serving a Tinker model to an agent needs its weights exported (`save_weights_external`) and hosted elsewhere |
+
+## Correlation: one id, both directions
+
+A run's id, the UUIDv7 of its `training_runs` row, is stamped on every object the provider creates
+for it. Both directions then resolve without a lookup table: from a row, find the provider's
+objects; from a provider's console or bill, find the run.
+
+| Provider object | Fireworks | Tinker |
+| --- | --- | --- |
+| session | `FiretitanServiceClient(user_metadata=…)`, display name `… <id>` | `ServiceClient(user_metadata=…, display_name="introspection <id>")` |
+| training run | `create_lora_training_client(user_metadata=…)` | `create_lora_training_client(user_metadata=…)` |
+| checkpoint | its name is at most 17 characters, so no id: it is found through its session | `save_state` / `save_weights_for_sampler(user_metadata=…)` |
+| trained model | **the id is in the name**: `<prefix>-<id>`, within the 63-character limit, since promotion takes no metadata; `PATCH …/models/{id}` sets its `description` to the run's URL | the `tinker://` sampler path, recorded on the row |
+| evaluation sampling | the same `user_metadata` plus `purpose: evaluate` | the same |
+
+The metadata key is `introspection_training_id`, and it holds only that opaque id. No org, project,
+member or dataset name is sent: the id is enough to find the run, and nothing about the tenant
+reaches the provider.
+
+The other direction is the row's `provider_ref` (the provider's session, run and model ids, and
+each checkpoint path) plus the `checkpoints` file. A provider object without the id is not one of
+ours, so cleanup and cost attribution can match on it.
+
+This repository does this already. `router_training.train`:
+- mints the id;
+- passes it as the Fireworks starter's `--run-id`, so the model is `muse-starter-sl-<id>`;
+- puts it in Tinker's `user_metadata`;
+- writes `training/out/runs/<id>.json` with the provider's ids.
+
 ## Open questions for review
 
 - **What may leave.** Sending conversation content to a training provider is a new data flow,
