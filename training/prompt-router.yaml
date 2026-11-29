@@ -2,7 +2,7 @@
 # router_training.build_dataset reads this; router_training.label reads `verdicts` and `fields`.
 
 name: prompt-router
-agent: agents/agent.yaml        # the system prompt is taken from here, so data and recipe never drift
+agent: agent                    # the agent this trains, by name; its system prompt is what the rows carry
 
 # The classification the model answers with, in the order it must write the keys.
 schema:

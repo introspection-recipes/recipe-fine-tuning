@@ -13,9 +13,16 @@ def load_config(path: Path) -> dict:
     return yaml.safe_load(path.read_text())
 
 
+def agent_definition(name: str) -> dict:
+    """The Recipe agent the spec names, found by its `name` among agents/*.yaml."""
+    matches = [agent for path in sorted((ROOT / "agents").glob("*.yaml")) if (agent := yaml.safe_load(path.read_text())).get("name") == name]
+    if len(matches) != 1:
+        raise ValueError(f"the spec names agent {name!r}; agents/*.yaml has {len(matches)} with that name")
+    return matches[0]
+
+
 def system_prompt(config: dict) -> str:
-    agent = yaml.safe_load((ROOT / config["agent"]).read_text())
-    return agent["system_instructions"]["content"].rstrip("\n")
+    return agent_definition(config["agent"])["system_instructions"]["content"].rstrip("\n")
 
 
 def is_valid(target: dict, config: dict) -> bool:
