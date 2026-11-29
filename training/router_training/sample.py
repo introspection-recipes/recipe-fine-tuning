@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 
 from .config import ROOT, load_config, parse_reply
+from .train import METADATA_KEY
 
 
 def references(rows: list[dict]) -> list[tuple[list[dict], str | None]]:
@@ -38,7 +39,7 @@ def score(text: str, gold: str, config: dict) -> dict:
     return {"valid": reply is not None, "exact": all(fields.values()), "fields": fields}
 
 
-def fireworks_client(provider: dict, model: str | None, rank: int):
+def fireworks_client(provider: dict, model: str | None, rank: int, metadata: dict[str, str]):
     """Fireworks serverless: load the promoted adapter into a LoRA session and sample its snapshot."""
     from fireworks.training import sdk
     from fireworks.training.sdk import FiretitanServiceClient
@@ -51,6 +52,7 @@ def fireworks_client(provider: dict, model: str | None, rank: int):
     service = FiretitanServiceClient(
         api_key=os.environ[provider["key_env"]],
         base_url=serverless_base_url(os.environ.get("FIREWORKS_BASE_URL", "https://api.fireworks.ai")),
+        user_metadata=metadata,
     )
     enable_serverless_supervised_409_retry(service)
     if model:
@@ -72,7 +74,7 @@ def fireworks_client(provider: dict, model: str | None, rank: int):
     return renderer, get_text_content, sample, close
 
 
-def tinker_client(provider: dict, model: str | None, rank: int):
+def tinker_client(provider: dict, model: str | None, rank: int, metadata: dict[str, str]):
     """Tinker: a sampling client over the saved sampler weights, or over the base model."""
     import tinker
     from tinker import types
@@ -81,7 +83,7 @@ def tinker_client(provider: dict, model: str | None, rank: int):
     base = provider["base_model"]
     tokenizer = tokenizer_utils.get_tokenizer(base)
     renderer = renderers.get_renderer(provider.get("renderer") or model_info.get_recommended_renderer_name(base), tokenizer)
-    service = tinker.ServiceClient(display_name="prompt-router-sample")
+    service = tinker.ServiceClient(display_name="prompt-router-sample", user_metadata=metadata)
     sampler = service.create_sampling_client(model_path=model, base_model=None if model else base).result()
 
     def sample(prompt, max_tokens: int):
@@ -102,6 +104,7 @@ def main() -> None:
     parser.add_argument("--lora-rank", type=int, default=8, help="Must match the adapter's training rank")
     parser.add_argument("--max-tokens", type=int, default=256)
     parser.add_argument("--limit", type=int, default=0)
+    parser.add_argument("--training-id", help="Tags the provider's sampling session, so its usage is attributed to the run")
     parser.add_argument("--config", type=Path, default=ROOT / "training/config.yaml")
     args = parser.parse_args()
 
@@ -116,7 +119,8 @@ def main() -> None:
     out = args.out or args.file.with_name(f"predictions-{name}-{'tuned' if args.model else 'base'}.jsonl")
 
     clients = {"fireworks": fireworks_client, "tinker": tinker_client}
-    renderer, text_of, sample, close = clients[name](provider, args.model, args.lora_rank)
+    metadata = {METADATA_KEY: args.training_id, "purpose": "evaluate"} if args.training_id else {}
+    renderer, text_of, sample, close = clients[name](provider, args.model, args.lora_rank, metadata)
     pairs = references(rows)
     totals = {"rows": len(rows), "scored": 0, "exact": 0, "valid": 0, "truncated": 0}
     field_hits = {key: 0 for key in config["schema"]}

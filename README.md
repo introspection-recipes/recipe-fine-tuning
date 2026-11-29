@@ -74,6 +74,11 @@ uv run --extra fireworks python -m router_training.train prepare            # fr
 uv run --extra fireworks python -m router_training.train launch <run-id>    # billable
 ```
 
+`prepare` mints the run's training id (a UUIDv7) and records it in `training/out/runs/<id>.json`.
+The same id names the run on the provider's side: the Fireworks model `muse-starter-sl-<id>`, and
+`introspection_training_id` in Tinker's `user_metadata`. Pass `--training-id <id>` to `sample` to
+tag its sampling session too.
+
 `train.provider` in `training/config.yaml` picks the provider:
 
 - **Fireworks** runs through the cookbook's Muse Glimmer serverless starter.
