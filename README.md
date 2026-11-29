@@ -13,6 +13,7 @@ prompts/route-a-prompt.md    a starter prompt for chat
 evals/                       30 held-out prompts, one case each, scored field by field
 training/                    a Python project: send, label, build the dataset, train
 docs/TRAINING.md             the proposal for Training as a platform capability
+docs/TRAINING_FORMAT.md      the one dataset format the export produces and both providers read
 ```
 
 `evals/` and `training/` are left out of the deployed Recipe by `.recipeignore`.
@@ -55,8 +56,10 @@ uv run python -m router_training.build_dataset out/batches/*.jsonl
   corrects a reply by changing its field labels and adding `router-corrected`.
 - **build** exports the conversations with their annotations and writes the files below.
   `training/config.yaml` maps the labels to targets, and `training/out/` receives:
-  - `train.jsonl` and `validation.jsonl`, the training rows;
-  - `preference.jsonl`, the pairs for preference training;
+  - `examples.jsonl`, every example in the [Introspection training format](docs/TRAINING_FORMAT.md)
+    with its lineage and labels;
+  - `train.jsonl` and `validation.jsonl`, its SFT view, which both providers read;
+  - `preference.jsonl`, its chosen/rejected view for preference training;
   - `stats.json`.
 
 `uv run python -m router_training.selftest --data ../train.jsonl` runs label and build offline on

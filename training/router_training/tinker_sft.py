@@ -1,7 +1,7 @@
 """LoRA SFT on Tinker over the built {"messages": [...]} rows.
 
-Trains only the assistant's tokens: each row is rendered with the base model's chat template, and
-the prompt tokens get weight 0. Saves sampler weights at the end and prints their tinker:// path.
+Reads the SFT view of the Introspection training format (docs/TRAINING_FORMAT.md): each row is
+rendered with the base model's chat template, and only the trainable reply's tokens get weight 1. Saves sampler weights at the end and prints their tinker:// path.
 """
 
 import json
@@ -13,8 +13,11 @@ from tinker import types
 
 
 def datum(tokenizer, messages: list[dict]) -> types.Datum:
-    prompt = tokenizer.apply_chat_template(messages[:-1], add_generation_prompt=True, tokenize=True)
-    full = tokenizer.apply_chat_template(messages, tokenize=True)
+    """One example: everything before the first trainable message is prompt, weight 0."""
+    plain = [{key: value for key, value in message.items() if key != "trainable"} for message in messages]
+    first = next((index for index, message in enumerate(messages) if message.get("trainable")), len(messages) - 1)
+    prompt = tokenizer.apply_chat_template(plain[:first], add_generation_prompt=True, tokenize=True)
+    full = tokenizer.apply_chat_template(plain, tokenize=True)
     if full[: len(prompt)] != prompt:
         raise ValueError("the chat template does not extend the prompt with the reply; render this model's rows another way")
     weights = [0.0] * len(prompt) + [1.0] * (len(full) - len(prompt))

@@ -16,7 +16,9 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
+from .training_format import dpo, example, sft
 from .config import (
+    attr,
     ROOT, apply_derivation, cli, conversation_id, is_chat, load_config, parse_reply, read_jsonl,
     reply_text, system_prompt, target_from_labels, to_text, user_text,
 )
@@ -62,7 +64,7 @@ def build(spans: list[dict], config: dict) -> tuple[dict[str, list[dict]], Count
     select = config["select"]
     stats: Counter = Counter()
     latest: dict[str, tuple[str, dict]] = {}
-    rows: dict[str, list[dict]] = {"train": [], "validation": [], "preference": []}
+    rows: dict[str, list[dict]] = {"examples": [], "train": [], "validation": [], "preference": []}
 
     for span in sorted(spans, key=lambda span: span.get("start_time", "")):
         annotation = span.get("annotation")
@@ -83,22 +85,30 @@ def build(spans: list[dict], config: dict) -> tuple[dict[str, list[dict]], Count
             continue
         stats[f"target:{source}"] += 1
         # One row per prompt: the latest annotated reply wins.
-        latest[prompt] = (conversation_id(span) or span["trace_id"], {"span": span, "target": target})
+        latest[prompt] = (conversation_id(span) or span["trace_id"], {"span": span, "target": target, "labels": sorted(labels), "source": source})
 
     for prompt, (conversation, item) in latest.items():
-        messages = [
-            {"role": "system", "content": system},
-            {"role": "user", "content": prompt},
-            {"role": "assistant", "content": to_text(item["target"], config)},
-        ]
-        rows[split_of(conversation, config["output"]["split"])].append({"messages": messages})
-        reply = reply_text(item["span"])
-        if config["output"].get("preference_pairs") and reply and parse_reply(reply, config) != item["target"]:
-            rows["preference"].append({
-                "input": {"messages": messages[:2]},
-                "preferred_output": [messages[2]],
-                "non_preferred_output": [{"role": "assistant", "content": reply}],
-            })
+        span = item["span"]
+        split = split_of(conversation, config["output"]["split"])
+        reply = reply_text(span)
+        wrong = reply is not None and parse_reply(reply, config) != item["target"]
+        line = example(
+            system,
+            prompt,
+            to_text(item["target"], config),
+            {
+                "source": {"conversation_id": conversation, "trace_id": span["trace_id"], "span_id": span["span_id"]},
+                "labels": item["labels"],
+                "model": attr(span, "gen_ai", "request", "model"),
+                "target": item["source"],
+                "split": split,
+            },
+            rejected=reply if wrong and config["output"].get("preference_pairs") else None,
+        )
+        rows["examples"].append(line)
+        rows[split].append(sft(line))
+        if "rejected" in line:
+            rows["preference"].append(dpo(line))
     return rows, stats
 
 
