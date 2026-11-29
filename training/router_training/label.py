@@ -68,7 +68,7 @@ def create_tags(config: dict) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("manifests", nargs="*", type=Path)
-    parser.add_argument("--config", type=Path, default=ROOT / "training/config.yaml")
+    parser.add_argument("--config", type=Path, default=ROOT / "training/prompt-router.yaml")
     parser.add_argument("--wait", type=int, default=180, help="Seconds to wait for each reply to be ingested")
     parser.add_argument("--create-tags", action="store_true", help="Add the verdict and field labels to the project's catalogue")
     parser.add_argument("--dry-run", action="store_true")

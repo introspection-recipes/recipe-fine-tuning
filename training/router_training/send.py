@@ -46,7 +46,7 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=20)
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--batch", default=time.strftime("%Y%m%d-%H%M%S"))
-    parser.add_argument("--config", type=Path, default=ROOT / "training/config.yaml")
+    parser.add_argument("--config", type=Path, default=ROOT / "training/prompt-router.yaml")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 

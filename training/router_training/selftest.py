@@ -35,7 +35,7 @@ def span(index: int, prompt: str, reply: str, labels: list[str]) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", type=Path, required=True)
-    parser.add_argument("--config", type=Path, default=ROOT / "training/config.yaml")
+    parser.add_argument("--config", type=Path, default=ROOT / "training/prompt-router.yaml")
     parser.add_argument("--spans-out", type=Path, help="Also write the fake export, for build_dataset.py --spans")
     args = parser.parse_args()
     config = load_config(args.config)

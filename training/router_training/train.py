@@ -1,4 +1,4 @@
-"""Fine-tune on the built dataset with the provider training/config.yaml names.
+"""Fine-tune on the built dataset with the provider training/prompt-router.yaml names.
 
 Every run has one training id, which also names the run on the provider's side (docs/TRAINING.md
 §Correlation): the Fireworks model is `muse-starter-sl-<training id>`, and Tinker's session, run
@@ -73,7 +73,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=["prepare", "launch", "cleanup"])
     parser.add_argument("training_id", nargs="?")
-    parser.add_argument("--config", type=Path, default=ROOT / "training/config.yaml")
+    parser.add_argument("--config", type=Path, default=ROOT / "training/prompt-router.yaml")
     args = parser.parse_args()
 
     train = load_config(args.config)["train"]

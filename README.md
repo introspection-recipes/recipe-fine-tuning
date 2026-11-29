@@ -55,7 +55,7 @@ uv run python -m router_training.build_dataset out/batches/*.jsonl
   `route-small`, `route-big`). Every label is a dataset on the console's Datasets page. A person
   corrects a reply by changing its field labels and adding `router-corrected`.
 - **build** exports the conversations with their annotations and writes the files below.
-  `training/config.yaml` maps the labels to targets, and `training/out/` receives:
+  `training/prompt-router.yaml` maps the labels to targets, and `training/out/` receives:
   - `examples.jsonl`, every example in the [Introspection training format](docs/TRAINING_FORMAT.md)
     with its lineage and labels;
   - `train.jsonl` and `validation.jsonl`, its SFT view, which both providers read;
@@ -79,7 +79,7 @@ The same id names the run on the provider's side: the Fireworks model `muse-star
 `introspection_training_id` in Tinker's `user_metadata`. Pass `--training-id <id>` to `sample` to
 tag its sampling session too.
 
-`train.provider` in `training/config.yaml` picks the provider:
+`train.provider` in `training/prompt-router.yaml` picks the provider:
 
 - **Fireworks** runs through the cookbook's Muse Glimmer serverless starter.
 - **Tinker** ([SDK](https://github.com/thinking-machines-lab/tinker)) runs `router_training/tinker_sft.py`,

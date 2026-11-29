@@ -72,12 +72,25 @@ not models.
 **Using it through the API:** `POST /v1/endpoints {kind: "training", ...}`, and the same through
 `introspection endpoints create --kind training`. No new route family is needed for the provider.
 
+**One key, two kinds.** Fireworks trains and serves on the same host with the same key, but an
+endpoint row has one kind, so a provider used for both is one credential referenced by two rows:
+
+| Row | Host | Used by | Through |
+| --- | --- | --- | --- |
+| `FIREWORKS_API_KEY` in `/v1/credentials` | | both rows; stored and rotated once | |
+| `kind: training` | `api.fireworks.ai` | training runs and evaluation sampling | the process sandbox's egress |
+| `kind: llm` | `api.fireworks.ai` | agents chatting with a base or trained model | the runtime's egress |
+
+Each surface sees only its own kind. A project can train on Fireworks without its agents being
+allowed to call Fireworks, and the reverse. Tinker needs only the `training` row: it has no chat
+API.
+
 ### 2. Training spec: versioned with the Recipe
 
-A spec is a file in the Recipe repository, `training/<name>.yaml`, just as judges are
-`judges/*.yaml`. It is reviewed in the same pull request as the agent it trains, and the platform
+A spec is a file in the Recipe, `training/<name>.yaml`, just as judges are `judges/*.yaml`. It ships
+with the Recipe; only the tooling beside it is left out by `.recipeignore`. It is reviewed in the same pull request as the agent it trains, and the platform
 keeps only its operational state (enabled, provider, last run) keyed by `definition_hash`, as
-`judges` does. This repository's `training/config.yaml` is the first one:
+`judges` does. This repository's `training/prompt-router.yaml` is the first one:
 
 | Section | Says |
 | --- | --- |

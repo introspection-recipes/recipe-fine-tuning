@@ -1,4 +1,8 @@
 evals/
 fakes/
-training/
 eval-runs/
+training/router_training/
+training/pyproject.toml
+training/uv.lock
+training/out/
+training/.venv/

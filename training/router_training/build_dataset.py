@@ -1,4 +1,4 @@
-"""Build the training dataset from annotated prompt-router conversations, as training/config.yaml says.
+"""Build the training dataset from annotated prompt-router conversations, as training/prompt-router.yaml says.
 
 Reads the conversations' spans with their annotation state, through the CLI, keeps the reply spans
 the config selects, takes each target from the first source that yields a valid one, and writes
@@ -128,7 +128,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("manifests", nargs="*", type=Path)
     parser.add_argument("--spans", type=Path, help="A conversations export with --include annotations, instead of the CLI")
-    parser.add_argument("--config", type=Path, default=ROOT / "training/config.yaml")
+    parser.add_argument("--config", type=Path, default=ROOT / "training/prompt-router.yaml")
     args = parser.parse_args()
     config = load_config(args.config)
 

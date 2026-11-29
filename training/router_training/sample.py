@@ -105,7 +105,7 @@ def main() -> None:
     parser.add_argument("--max-tokens", type=int, default=256)
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--training-id", help="Tags the provider's sampling session, so its usage is attributed to the run")
-    parser.add_argument("--config", type=Path, default=ROOT / "training/config.yaml")
+    parser.add_argument("--config", type=Path, default=ROOT / "training/prompt-router.yaml")
     args = parser.parse_args()
 
     config = load_config(args.config)
