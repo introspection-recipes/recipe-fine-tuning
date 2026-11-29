@@ -3,7 +3,7 @@
 The expected answer, when the input has one, stays in the local manifest and never goes into the
 task: anything in a task's metadata is readable inside the sandbox.
 
-  uv run --with pyyaml scripts/send.py --data train.jsonl --runtime prompt-router -e development --limit 20
+  uv run python -m router_training.send --data train.jsonl --runtime prompt-router -e development --limit 20
 """
 
 import argparse
@@ -13,7 +13,7 @@ import sys
 import time
 from pathlib import Path
 
-from router import ROOT, cli, load_config, parse_reply
+from .config import ROOT, cli, load_config, parse_reply
 
 
 def rows(path: Path, config: dict) -> list[dict]:
@@ -46,7 +46,7 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=20)
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--batch", default=time.strftime("%Y%m%d-%H%M%S"))
-    parser.add_argument("--config", type=Path, default=ROOT / "training/router.yaml")
+    parser.add_argument("--config", type=Path, default=ROOT / "training/config.yaml")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -55,7 +55,7 @@ def main() -> None:
     random.Random(args.seed).shuffle(selected)
     selected = selected[: args.limit]
 
-    manifest = ROOT / "out/batches" / f"{args.batch}.jsonl"
+    manifest = ROOT / "training/out/batches" / f"{args.batch}.jsonl"
     manifest.parent.mkdir(parents=True, exist_ok=True)
     with manifest.open("a") as sink:
         for index, row in enumerate(selected):

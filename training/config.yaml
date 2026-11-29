@@ -1,5 +1,5 @@
 # How annotated prompt-router conversations become a training dataset.
-# build_dataset.py reads this; label.py reads `verdicts` and `fields` to annotate.
+# router_training.build_dataset reads this; router_training.label reads `verdicts` and `fields`.
 
 name: prompt-router
 agent: agents/agent.yaml        # the system prompt is taken from here, so data and recipe never drift
@@ -53,19 +53,28 @@ select:
   exclude: [router-needs-review]
   # First source that yields a complete, valid target wins.
   target_from: [field_labels, reply_if_correct]
+  # Prompts the eval suite holds out never enter training.
+  holdout: evals/vitest/route-held-out.eval.jsonl
 
 # Output files, in the shape Fireworks supervised fine-tuning reads ({"messages": [...]}).
 output:
   format: chat_messages
-  dir: out
+  dir: training/out
   split: {train: 0.9, validation: 0.1, by: conversation_id, seed: 7}
   # Also write preference pairs (chosen = target, rejected = the wrong reply) for DPO.
   preference_pairs: true
 
-# Fine-tuning on Fireworks through the cookbook's Muse Glimmer starter (serverless LoRA SFT).
-# train.sh reads FIREWORKS_API_KEY from the environment until an org-level integration holds it.
+# Fine-tuning: one provider per run. Each reads its key from the environment until the platform
+# holds it as an org-level integration.
 train:
-  provider: fireworks
-  starter: examples.sft.muse_glimmer_starter
-  surface: serverless
-  file: out/train.jsonl
+  provider: fireworks           # or tinker
+  file: training/out/train.jsonl
+  providers:
+    fireworks:
+      key_env: FIREWORKS_API_KEY
+      starter: training.examples.sft.muse_glimmer_starter   # from the fireworks-training-cookbook package
+      surface: serverless
+      base_model: accounts/fireworks/models/muse-glimmer-30b
+    tinker:
+      key_env: TINKER_API_KEY
+      base_model: null          # not wired yet: the same Tinker-shaped loop, pointed at Tinker's service

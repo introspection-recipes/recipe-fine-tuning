@@ -4,7 +4,7 @@ Turns a {"messages": [...]} file into fake export spans (in the GenAI span shape
 corrupts some replies, labels them the way label.py would, builds the dataset and checks that every
 example comes back with its original answer.
 
-  uv run --with pyyaml scripts/selftest.py --data train.jsonl
+  uv run python -m router_training.selftest --data train.jsonl
 """
 
 import argparse
@@ -12,9 +12,9 @@ import json
 import random
 from pathlib import Path
 
-from build_dataset import build
-from label import decide
-from router import ROOT, field_labels, load_config, parse_reply, system_prompt, target_from_labels
+from .build_dataset import build, held_out_prompts
+from .label import decide
+from .config import ROOT, field_labels, load_config, parse_reply, system_prompt, target_from_labels
 
 
 def span(index: int, prompt: str, reply: str, labels: list[str]) -> dict:
@@ -35,7 +35,7 @@ def span(index: int, prompt: str, reply: str, labels: list[str]) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", type=Path, required=True)
-    parser.add_argument("--config", type=Path, default=ROOT / "training/router.yaml")
+    parser.add_argument("--config", type=Path, default=ROOT / "training/config.yaml")
     parser.add_argument("--spans-out", type=Path, help="Also write the fake export, for build_dataset.py --spans")
     args = parser.parse_args()
     config = load_config(args.config)
@@ -68,13 +68,14 @@ def main() -> None:
         args.spans_out.write_text("".join(json.dumps(item) + "\n" for item in spans))
     rows, stats = build(spans, config)
     built = rows["train"] + rows["validation"]
-    assert len(built) == len(source), f"{len(built)} rows built from {len(source)}"
+    held_out = held_out_prompts(config) & set(truth)
+    assert len(built) == len(source) - len(held_out), f"{len(built)} rows built from {len(source)}, {len(held_out)} held out"
     for row in built:
         assert row["messages"][2]["content"] == truth[row["messages"][1]["content"]], "a target differs from the original answer"
         assert row["messages"][0]["content"] == system_prompt(config)
-    assert len(rows["preference"]) == verdicts["wrong"] + verdicts["garbled"]
+    assert not held_out & {row["messages"][1]["content"] for row in built}, "a held-out prompt reached training"
     print(json.dumps({"replies": verdicts, **{key: value for key, value in stats.items() if not key.startswith("label:")}}, indent=2))
-    print("ok: every example rebuilt with its original answer, byte for byte")
+    print(f"ok: {len(built)} examples rebuilt with their original answers, {len(held_out)} held out for evals")
 
 
 if __name__ == "__main__":

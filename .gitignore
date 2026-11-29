@@ -1,6 +1,9 @@
-out/
+node_modules/
+training/out/
+training/.venv/
 data/
-*.jsonl
+/*.jsonl
 __pycache__/
+*.egg-info/
 .env
 eval-runs/

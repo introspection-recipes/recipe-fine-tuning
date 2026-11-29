@@ -4,8 +4,8 @@ A prompt with an expected answer is checked against it: `router-correct` or `rou
 field labels of the expected answer and a comment naming the fields that differ. A prompt without
 one gets `router-needs-review`, for a person to set the field labels and `router-corrected`.
 
-  uv run --with pyyaml scripts/label.py --create-tags            # once per project
-  uv run --with pyyaml scripts/label.py out/batches/<batch>.jsonl
+  uv run python -m router_training.label --create-tags            # once per project
+  uv run python -m router_training.label out/batches/<batch>.jsonl
 """
 
 import argparse
@@ -14,7 +14,7 @@ import sys
 import time
 from pathlib import Path
 
-from router import (
+from .config import (
     ROOT, cli, field_labels, is_chat, load_config, parse_reply, read_jsonl, reply_text, to_text,
 )
 
@@ -68,7 +68,7 @@ def create_tags(config: dict) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("manifests", nargs="*", type=Path)
-    parser.add_argument("--config", type=Path, default=ROOT / "training/router.yaml")
+    parser.add_argument("--config", type=Path, default=ROOT / "training/config.yaml")
     parser.add_argument("--wait", type=int, default=180, help="Seconds to wait for each reply to be ingested")
     parser.add_argument("--create-tags", action="store_true", help="Add the verdict and field labels to the project's catalogue")
     parser.add_argument("--dry-run", action="store_true")

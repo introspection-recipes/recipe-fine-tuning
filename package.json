@@ -2,7 +2,11 @@
   "name": "prompt-router",
   "version": "0.1.0",
   "description": "A toy prompt-routing classifier: answers each prompt with one JSON object saying whether a small or a big model should serve it",
-  "keywords": ["pi-package", "managed-agent", "recipe"],
+  "keywords": [
+    "pi-package",
+    "managed-agent",
+    "recipe"
+  ],
   "type": "module",
   "private": true,
   "license": "Apache-2.0",
@@ -10,7 +14,20 @@
     "@introspection-ai/recipes": "*"
   },
   "pi": {
-    "agents": ["./agents/*.yaml"],
-    "prompts": ["./prompts/*.md"]
+    "agents": [
+      "./agents/*.yaml"
+    ],
+    "prompts": [
+      "./prompts/*.md"
+    ],
+    "evals": {}
+  },
+  "scripts": {
+    "eval": "introspection eval run -p evals/vitest"
+  },
+  "devDependencies": {
+    "@introspection-ai/vitest-evals": ">=0.15.1",
+    "vitest": ">=4.1.12",
+    "vitest-evals": ">=0.18.1"
   }
 }
