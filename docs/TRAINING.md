@@ -144,7 +144,7 @@ provider-side training resource, and it updates the row as it goes.
 ```
 POST /v1/training-runs ──► training_runs row (pending) ──.send()──► training_run[run_id]  (DP worker)
                                                                      │
-  1 build      ctx.run   annotations → snapshot file + counts        │ status: building
+  1 build      process   sandbox task: annotations → files            │ status: building
   2 open       ctx.run   adapter.open(spec)  → provider session id   │ status: training
   3 train      ctx.run   adapter.step(batch) per step, journaled;    │ provider_ref, step
                          adapter.checkpoint() every N steps          │
@@ -179,8 +179,12 @@ class TrainingAdapter(Protocol):
 
 - **The adapter is picked by the provider endpoint's `provider` field.** A third provider with the
   same surface is one more adapter, with no schema change.
-- **Rows become `Datum`s once, provider-free.** The build renders each row with the base model's
-  chat template and weights only the reply tokens, the way `router_training/tinker_sft.py` does.
+- **Preprocessing runs in a sandbox, as observation synthesis does.** Step 1 dispatches a
+  `process` task (`kind: process`, a baked script, `script_ref: training-build`). That task reads
+  the annotations under the spec, renders each row with the base model's chat template, weights
+  only the reply tokens, and writes the `snapshot` and `dataset` files. The worker itself never
+  parses conversation content. The tokenized rows are provider-free, so the same files feed either
+  adapter, the way `router_training/tinker_sft.py` builds its `Datum`s.
 - **Retries and resumes are safe:**
   - A retried step re-runs only from the last journaled step.
   - A restarted workflow resumes from the last `checkpoint` path in its state, never from step 0.
