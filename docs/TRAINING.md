@@ -104,14 +104,29 @@ and promotes, and it records enough to reproduce itself:
 | `id`, `org_id`, `project_id` | identity |
 | `spec` | `{recipe_git_commit_sha, path, definition_hash}` |
 | `provider_endpoint_id`, `method`, `base_model` | where and how it trained |
-| `snapshot_file_id`, `snapshot_sha256` | the exact rows: a file in `/v1/files` listing each example's `(trace_id, span_id, labels hash)` and the built JSONL |
+| `files` | ids of the run's files in `/v1/files` (below); the row never holds data itself |
 | `counts` | rows per split, per verdict, per target source, skipped and why |
 | `status` | `pending`, `building`, `training`, `promoting`, `evaluating`, `succeeded`, `failed`, `cancelled` |
 | `task_id` | the task that executes it |
 | `provider_ref` | the provider's session or job id, and checkpoint names |
 | `model_endpoint_id` | the trained model, once promoted |
-| `scores` | base vs tuned on the spec's holdout eval suite, per field |
+| `scores` | the headline only (base vs tuned pass rate); the per-case results are a file |
 | `created_at`, `updated_at`, `deleted_at` | as every table |
+
+**Everything a run stores is a file in the Files API.** The row is state and pointers. Each file
+carries metadata naming the run (`training_run_id`, `kind`), so `GET /v1/files?metadata=training_run_id:<id>`
+lists a run's artifacts, and the files' own retention and deletion apply:
+
+| `kind` | Written by | Holds |
+| --- | --- | --- |
+| `snapshot` | build | each example's `(trace_id, span_id, labels hash)` and its target: the run's exact data |
+| `dataset` | build | the rendered rows: `train.jsonl`, `validation.jsonl`, `preference.jsonl` |
+| `metrics` | train | one JSON line per step: loss and provider metrics |
+| `checkpoints` | train | each provider checkpoint path and name, for resume and promotion |
+| `eval` | evaluate | per-case, per-field results for the base and tuned models |
+| `weights` | export, optional | weights the owner asked to keep on the platform (Hugging Face format) |
+
+A checksum of each file goes on the row next to its id, so a run proves which bytes it trained on.
 
 It follows the platform's CRUD rules:
 - **Routes:** `GET/POST /v1/training-runs`, `GET/PATCH/DELETE /v1/training-runs/{id}`, and
