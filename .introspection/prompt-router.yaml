@@ -1,0 +1,5 @@
+name: prompt-router
+path: .
+description: Toy prompt-routing classifier whose conversations are annotated into a training dataset
+runtime:
+  llm_mode: managed

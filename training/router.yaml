@@ -1,0 +1,71 @@
+# How annotated prompt-router conversations become a training dataset.
+# build_dataset.py reads this; label.py reads `verdicts` and `fields` to annotate.
+
+name: prompt-router
+agent: agents/agent.yaml        # the system prompt is taken from here, so data and recipe never drift
+
+# The classification the model answers with, in the order it must write the keys.
+schema:
+  complexity: {type: integer, values: [1, 2, 3, 4, 5]}
+  math: {type: boolean}
+  code: {type: boolean}
+  reasoning: {type: boolean}
+  route: {type: enum, values: ["small model", "big model"]}
+
+# route is derived from the other fields; a target that disagrees is fixed (or dropped, with "drop").
+derive:
+  route:
+    rule: small_if
+    when: {complexity: [1, 2], math: false, code: false}
+    then: "small model"
+    else: "big model"
+    on_mismatch: fix
+
+# Labels a reviewer (or label.py) puts on the reply's chat span.
+verdicts:
+  correct: router-correct            # the agent's reply is the target as written
+  wrong: router-wrong                # the reply is wrong; the field labels say what it should be
+  needs_review: router-needs-review  # nobody has checked it yet
+  corrected: router-corrected        # a person set the field labels by hand
+
+# Field labels: each label sets one field of the target. A boolean field is false when its
+# label is absent, but only on a span that also carries a complexity label (a complete set).
+fields:
+  complexity:
+    complexity-1: 1
+    complexity-2: 2
+    complexity-3: 3
+    complexity-4: 4
+    complexity-5: 5
+  math:
+    needs-math: true
+  code:
+    needs-code: true
+  reasoning:
+    needs-reasoning: true
+  route:
+    route-small: "small model"
+    route-big: "big model"
+
+# Which spans make it into the dataset, and where each target comes from.
+select:
+  include: [router-correct, router-wrong, router-corrected]
+  exclude: [router-needs-review]
+  # First source that yields a complete, valid target wins.
+  target_from: [field_labels, reply_if_correct]
+
+# Output files, in the shape Fireworks supervised fine-tuning reads ({"messages": [...]}).
+output:
+  format: chat_messages
+  dir: out
+  split: {train: 0.9, validation: 0.1, by: conversation_id, seed: 7}
+  # Also write preference pairs (chosen = target, rejected = the wrong reply) for DPO.
+  preference_pairs: true
+
+# Fine-tuning on Fireworks through the cookbook's Muse Glimmer starter (serverless LoRA SFT).
+# train.sh reads FIREWORKS_API_KEY from the environment until an org-level integration holds it.
+train:
+  provider: fireworks
+  starter: examples.sft.muse_glimmer_starter
+  surface: serverless
+  file: out/train.jsonl
