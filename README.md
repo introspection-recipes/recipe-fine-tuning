@@ -77,5 +77,6 @@ uv run --extra fireworks python -m router_training.train launch <run-id>    # bi
   a LoRA SFT loop that trains only the reply tokens:
   `TINKER_API_KEY=... uv run --extra tinker python -m router_training.train launch <name>`.
   It is untested against the live service.
+
 `prepare` downloads the Glimmer tokenizer from Hugging Face. Glimmer LoRA SFT is free only for jobs
 started before 2026-12-01 00:00 Pacific time.
