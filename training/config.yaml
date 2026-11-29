@@ -76,5 +76,9 @@ train:
       surface: serverless
       base_model: accounts/fireworks/models/muse-glimmer-30b
     tinker:
-      key_env: TINKER_API_KEY
-      base_model: null          # not wired yet: the same Tinker-shaped loop, pointed at Tinker's service
+      key_env: TINKER_API_KEY   # https://tinker-docs.thinkingmachines.ai/tinker/quickstart/
+      base_model: Qwen/Qwen3-8B
+      lora_rank: 8
+      epochs: 1
+      batch_size: 16
+      learning_rate: 1.0e-4

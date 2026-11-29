@@ -70,7 +70,12 @@ uv run --extra fireworks python -m router_training.train prepare            # fr
 uv run --extra fireworks python -m router_training.train launch <run-id>    # billable
 ```
 
-`train.provider` in `training/config.yaml` picks the provider. Fireworks runs today, through the
-cookbook's Muse Glimmer serverless starter. Tinker is declared and not wired yet.
+`train.provider` in `training/config.yaml` picks the provider:
+
+- **Fireworks** runs through the cookbook's Muse Glimmer serverless starter.
+- **Tinker** ([SDK](https://github.com/thinking-machines-lab/tinker)) runs `router_training/tinker_sft.py`,
+  a LoRA SFT loop that trains only the reply tokens:
+  `TINKER_API_KEY=... uv run --extra tinker python -m router_training.train launch <name>`.
+  It is untested against the live service.
 `prepare` downloads the Glimmer tokenizer from Hugging Face. Glimmer LoRA SFT is free only for jobs
 started before 2026-12-01 00:00 Pacific time.

@@ -1,0 +1,51 @@
+"""LoRA SFT on Tinker over the built {"messages": [...]} rows.
+
+Trains only the assistant's tokens: each row is rendered with the base model's chat template, and
+the prompt tokens get weight 0. Saves sampler weights at the end and prints their tinker:// path.
+"""
+
+import json
+import random
+from pathlib import Path
+
+import tinker
+from tinker import types
+
+
+def datum(tokenizer, messages: list[dict]) -> types.Datum:
+    prompt = tokenizer.apply_chat_template(messages[:-1], add_generation_prompt=True, tokenize=True)
+    full = tokenizer.apply_chat_template(messages, tokenize=True)
+    if full[: len(prompt)] != prompt:
+        raise ValueError("the chat template does not extend the prompt with the reply; render this model's rows another way")
+    weights = [0.0] * len(prompt) + [1.0] * (len(full) - len(prompt))
+    return types.Datum(
+        model_input=types.ModelInput.from_ints(full[:-1]),
+        loss_fn_inputs={"target_tokens": full[1:], "weights": weights[1:]},
+    )
+
+
+def run(file: Path, provider: dict, run_name: str) -> str:
+    rows = [json.loads(line)["messages"] for line in file.read_text().splitlines() if line.strip()]
+    service = tinker.ServiceClient(display_name=run_name)
+    training = service.create_lora_training_client(base_model=provider["base_model"], rank=provider.get("lora_rank", 8)).result()
+    tokenizer = training.get_tokenizer()
+    data = [datum(tokenizer, messages) for messages in rows]
+    batch = provider.get("batch_size", 16)
+    adam = types.AdamParams(learning_rate=provider.get("learning_rate", 1e-4))
+    rnd = random.Random(provider.get("seed", 0))
+    step = 0
+    try:
+        for epoch in range(provider.get("epochs", 1)):
+            rnd.shuffle(data)
+            for start in range(0, len(data), batch):
+                result = training.forward_backward(data[start : start + batch], "cross_entropy")
+                training.optim_step(adam).result()
+                step += 1
+                print(json.dumps({"epoch": epoch, "step": step, "metrics": result.result().metrics}))
+        path = training.save_weights_for_sampler(f"{run_name}-final").result().path
+    except BaseException:
+        service.close("errored").result()
+        raise
+    service.close("success", detail=f"{step} steps").result()
+    print(json.dumps({"sampler_path": path, "steps": step}))
+    return path
