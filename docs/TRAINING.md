@@ -150,7 +150,7 @@ POST /v1/training-runs ─► training_runs row (pending) ─.send()─► train
                                     build (optional)  read annotations via the DP API → snapshot + dataset files
                                     train             provider SDK over the egress → metrics + checkpoints files
                                     export            sampler weights → provider model; RESULT names it
-                                    evaluate          holdout suite, base vs tuned → eval file
+                                    evaluate          batch-sample base and tuned on the holdout → eval file
 ```
 
 **The sandbox is the existing process runtime.** `runtime-process` runs a baked script by
@@ -199,8 +199,24 @@ class TrainingAdapter(Protocol):
     def checkpoint(self, session: ProviderSession, name: str) -> str: ...
     def resume(self, spec: TrainingSpec, path: str) -> ProviderSession: ...
     def export(self, session: ProviderSession, name: str) -> TrainedModel: ...
+    def sampler(self, model: TrainedModel | None) -> Sampler: ...   # None: the base model
     def close(self, session: ProviderSession, outcome: RunOutcome) -> None: ...
 ```
+
+**Evaluation needs no deployment.** Both providers sample trained weights directly:
+- **Fireworks:** load the promoted adapter into a LoRA session, `save_weights_for_sampler`, then
+  sample that snapshot.
+- **Tinker:** `create_sampling_client(model_path=…)`.
+
+The two cookbooks share one renderer API (`build_generation_prompt`, `parse_response`,
+`get_stop_sequences`), so one loop does the work:
+1. Render the holdout's prompts.
+2. Sample at temperature 0 with the base model and with the tuned one.
+3. Parse each reply and score it against the reference, field by field.
+
+That loop writes the `eval` file and the row's headline scores. It is billed per sampled token,
+and no endpoint exists until the owner adopts the model. `router_training/sample.py` is this
+loop.
 
 Rows are rendered once, with the base model's chat template and only the reply tokens weighted,
 so the same `dataset` file feeds either adapter. `router_training/tinker_sft.py` in this

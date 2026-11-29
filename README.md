@@ -60,6 +60,7 @@ uv run python -m router_training.build_dataset out/batches/*.jsonl
     with its lineage and labels;
   - `train.jsonl` and `validation.jsonl`, its SFT view, which both providers read;
   - `preference.jsonl`, its chosen/rejected view for preference training;
+  - `holdout.jsonl`, the eval suite's prompts with their labels, for `router_training.sample`;
   - `stats.json`.
 
 `uv run python -m router_training.selftest --data ../train.jsonl` runs label and build offline on
@@ -80,6 +81,14 @@ uv run --extra fireworks python -m router_training.train launch <run-id>    # bi
   a LoRA SFT loop that trains only the reply tokens:
   `TINKER_API_KEY=... uv run --extra tinker python -m router_training.train launch <name>`.
   It is untested against the live service.
+
+Then score base against tuned on the 30 held-out prompts (`training/out/holdout.jsonl`), with no
+deployment. Each run writes one prediction per line and prints exact-match and per-field accuracy:
+
+```bash
+uv run --extra fireworks python -m router_training.sample                                     # base
+uv run --extra fireworks python -m router_training.sample --model accounts/<a>/models/<adapter> # tuned
+```
 
 `prepare` downloads the Glimmer tokenizer from Hugging Face. Glimmer LoRA SFT is free only for jobs
 started before 2026-12-01 00:00 Pacific time.

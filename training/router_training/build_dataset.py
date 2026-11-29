@@ -58,6 +58,18 @@ def held_out_prompts(config: dict) -> set[str]:
     return {row["input"]["prompt"] for row in read_jsonl((ROOT / path).read_text())}
 
 
+def held_out_lines(config: dict) -> list[dict]:
+    """The eval suite's held-out prompts with their labels, as training-format lines, for batch sampling."""
+    path = config["select"].get("holdout")
+    if not path or not (ROOT / path).exists():
+        return []
+    system = system_prompt(config)
+    return [
+        example(system, row["input"]["prompt"], to_text(row["expected"], config), {"source": {"case": row["case"]}, "split": "holdout"})
+        for row in read_jsonl((ROOT / path).read_text())
+    ]
+
+
 def build(spans: list[dict], config: dict) -> tuple[dict[str, list[dict]], Counter]:
     system = system_prompt(config)
     held_out = held_out_prompts(config)
@@ -130,6 +142,9 @@ def main() -> None:
         random.Random(config["output"]["split"]["seed"]).shuffle(items)
         (out / f"{name}.jsonl").write_text("".join(json.dumps(item, ensure_ascii=False) + "\n" for item in items))
         stats[f"rows:{name}"] = len(items)
+    holdout = held_out_lines(config)
+    (out / "holdout.jsonl").write_text("".join(json.dumps(sft(line), ensure_ascii=False) + "\n" for line in holdout))
+    stats["rows:holdout"] = len(holdout)
     (out / "stats.json").write_text(json.dumps(dict(sorted(stats.items())), indent=2) + "\n")
     print(json.dumps(dict(sorted(stats.items())), indent=2))
 
