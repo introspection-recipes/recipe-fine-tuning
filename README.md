@@ -77,6 +77,14 @@ passes only when all six score 1. The build never trains on these prompts.
 
 ## 3. Collect and annotate
 
+The prompts come from Fireworks' prompt-router onboarding dataset: 600 `{"messages": [...]}`
+rows, each the router's system prompt, a user prompt and the JSON answer. Download it to the
+repository root as `train.jsonl` (git ignores it):
+
+```bash
+curl -sSL -o train.jsonl https://storage.googleapis.com/fireworks-onboarding-datasets/v1/prompt-router/train.jsonl
+```
+
 ```bash
 cd training
 uv run python -m collect.send --data ../train.jsonl -r prompt-router -e staging --limit 50
@@ -107,6 +115,16 @@ project's `training` endpoint, tracks a test loss and scores base against tuned 
 introspection tasks create --kind training -r prompt-router
 ```
 
+That needs annotated spans (§3). To train on the dataset itself instead, attach its rows to the
+task: the platform trains on them as they are, with the same split and test loss. Name the
+project's training endpoint and the base model, since the spec doesn't supply them yet:
+
+```bash
+curl -sSL -o train.jsonl https://storage.googleapis.com/fireworks-onboarding-datasets/v1/prompt-router/train.jsonl
+introspection tasks create --kind training -r prompt-router --prompt @train.jsonl \
+  --metadata '{"training": {"provider_endpoint_id": "<training endpoint id>", "base_model": "accounts/fireworks/models/muse-glimmer-30b", "max_steps": 20}}'
+```
+
 Or locally, with `training/train.py`, which makes the same introspection-transform calls the
 platform's `training-run` does. Its examples come from a conversations export with annotations
 (the spans `select` picks, each target built by `router_target.py`, through `span_to_example`
@@ -116,6 +134,7 @@ and `sft_row`) or from a file of chat rows:
 cd training
 export FIREWORKS_API_KEY=...
 introspection conversations export --include annotations > spans.jsonl
+curl -sSL -o ../train.jsonl https://storage.googleapis.com/fireworks-onboarding-datasets/v1/prompt-router/train.jsonl   # for --file, once
 uv run --extra sdk python train.py --spans spans.jsonl            # free: renders and checks every row
 uv run --extra sdk python train.py --spans spans.jsonl --launch   # trains, then scores base vs tuned
 uv run --extra sdk python train.py --file ../train.jsonl --launch --base-model accounts/fireworks/models/glm-5p3-flash

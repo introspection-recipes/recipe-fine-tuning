@@ -6,6 +6,7 @@ of training-format rows. `train.validation_fraction` of them is held out for a t
 during training, and the spec's holdout cases are sampled from base and tuned and scored after.
 Without --launch it only renders and checks every row, free. Run from training/:
 
+  curl -sSL -o ../train.jsonl https://storage.googleapis.com/fireworks-onboarding-datasets/v1/prompt-router/train.jsonl   # the prompt-router dataset, once
   introspection conversations export --include annotations > spans.jsonl
   uv run --extra sdk python train.py --spans spans.jsonl
   uv run --extra sdk python train.py --file ../train.jsonl --launch

@@ -3,6 +3,7 @@
 The expected answer, when the input has one, stays in the local manifest and never goes into the
 task: anything in a task's metadata is readable inside the sandbox.
 
+  curl -sSL -o ../train.jsonl https://storage.googleapis.com/fireworks-onboarding-datasets/v1/prompt-router/train.jsonl   # the prompt-router dataset, once
   uv run python -m collect.send --data ../train.jsonl --runtime prompt-router -e development --limit 20
 """
 
