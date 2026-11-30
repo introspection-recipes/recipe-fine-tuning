@@ -232,7 +232,7 @@ and no endpoint exists until the owner adopts the model. `router_training/sample
 loop.
 
 Rows are rendered once, with the base model's chat template and only the reply tokens weighted,
-so the same `dataset` file feeds either adapter. `router_training/tinker_sft.py` in this
+so the same `dataset` file feeds either adapter. `router_training/providers/tinker.py` in this
 repository is that loop for Tinker.
 
 **Retries resume, never restart.** The script appends each checkpoint path to the run's
@@ -269,7 +269,7 @@ ai:
 
 A succeeded run whose model has been **adopted** for a runtime and environment adds a model route:
 `fireworks/accounts/fireworks/models/muse-glimmer-30b` becomes
-`fireworks/accounts/<account>/models/muse-starter-sl-<training id>`. The route is resolved into the
+`fireworks/accounts/<account>/models/router-muse-<training id>`. The route is resolved into the
 spawn context, so the next session uses the tuned model and the agent YAML still names its base.
 The route switches on only when the provider says the model is servable. Until then, and after
 the owner removes it, the agent runs on the base model.
@@ -309,7 +309,7 @@ ours, so cleanup and cost attribution can match on it.
 
 This repository does this already. `router_training.train`:
 - mints the id;
-- passes it as the Fireworks starter's `--run-id`, so the model is `muse-starter-sl-<id>`;
+- names the Fireworks model `<model_prefix>-<id>` (the profile's prefix, such as `router-muse`);
 - puts it in Tinker's `user_metadata`;
 - writes `training/out/runs/<id>.json` with the provider's ids.
 

@@ -3019,6 +3019,12 @@ dependencies = [
 fireworks = [
     { name = "fireworks-training-cookbook" },
 ]
+glm53 = [
+    { name = "fireworks-training-cookbook" },
+]
+muse = [
+    { name = "fireworks-training-cookbook" },
+]
 tinker = [
     { name = "tinker" },
     { name = "tinker-cookbook" },
@@ -3029,11 +3035,13 @@ tinker = [
 requires-dist = [
     { name = "fireworks-training-cookbook", marker = "extra == 'fireworks'", specifier = ">=2026.11.13.1" },
     { name = "pyyaml", specifier = ">=6.0" },
+    { name = "router-training", extras = ["fireworks"], marker = "extra == 'glm53'" },
+    { name = "router-training", extras = ["fireworks"], marker = "extra == 'muse'" },
     { name = "tinker", marker = "extra == 'tinker'", specifier = ">=0.40.1" },
     { name = "tinker-cookbook", marker = "extra == 'tinker'", specifier = ">=0.7.1" },
     { name = "transformers", marker = "extra == 'tinker'", specifier = ">=4.50" },
 ]
-provides-extras = ["fireworks", "tinker"]
+provides-extras = ["fireworks", "tinker", "muse", "glm53"]
 
 [[package]]
 name = "rpds-py"
