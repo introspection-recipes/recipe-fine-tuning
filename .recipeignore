@@ -1,7 +1,7 @@
 evals/
 fakes/
 eval-runs/
-training/lib/
+training/collect/
 training/train.py
 training/pyproject.toml
 training/uv.lock

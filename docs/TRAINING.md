@@ -253,8 +253,9 @@ scores. Registering the model as an `llm` endpoint, pointing a runtime's `ai.mod
 starting an experiment with base and tuned arms scored by the Recipe's judges is something the
 owner chooses.
 
-This repository's `training/` is the same script run by hand: `build_dataset` is
-the optional build, and `train` with `provider: fireworks` or `provider: tinker` is the loop.
+This repository's `training/train.py` is the same script run by hand: it builds examples from a
+conversations export through the spec's `target.script` and introspection-transform's
+`span_to_example`, then trains and evaluates with introspection-transform's `train()` and `sample()`.
 
 ## Serving the trained model: the agent routes to it once it is ready
 

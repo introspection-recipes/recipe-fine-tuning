@@ -75,14 +75,13 @@ introspection eval run -p evals/vitest
 Each held-out prompt scores six dimensions: a valid object, then each of the five fields. A case
 passes only when all six score 1. The build never trains on these prompts.
 
-## 3. Collect, annotate, build
+## 3. Collect and annotate
 
 ```bash
 cd training
-uv run python -m lib.send --data ../train.jsonl -r prompt-router -e staging --limit 50
-uv run python -m lib.label --create-tags        # once per project
-uv run python -m lib.label out/batches/<batch>.jsonl
-uv run python -m lib.build_dataset out/batches/*.jsonl
+uv run python -m collect.send --data ../train.jsonl -r prompt-router -e staging --limit 50
+uv run python -m collect.label --create-tags        # once per project
+uv run python -m collect.label out/batches/<batch>.jsonl
 ```
 
 - **send** creates one task per prompt, tagged `batch:<id>`. The expected answer stays in the
@@ -92,17 +91,6 @@ uv run python -m lib.build_dataset out/batches/*.jsonl
   the right answer (`complexity-1`…`5`, `needs-math`, `needs-code`, `needs-reasoning`,
   `route-small`, `route-big`). Every label is a dataset on the console's Datasets page. A person
   corrects a reply by changing its field labels and adding `router-corrected`.
-- **build** exports the conversations with their annotations and writes the files below.
-  `training/prompt-router.yaml` maps the labels to targets, and `training/out/` receives:
-  - `examples.jsonl`, every example in the [Introspection training format](docs/TRAINING_FORMAT.md)
-    with its lineage and labels;
-  - `train.jsonl` and `validation.jsonl`, its SFT view, which both providers read;
-  - `preference.jsonl`, its chosen/rejected view for preference training;
-  - `holdout.jsonl`, the eval suite's prompts with their labels, scored by `train.py`;
-  - `stats.json`.
-
-`uv run python -m lib.selftest --data ../train.jsonl` runs label and build offline on
-a faked export and checks that every example comes back with its original answer.
 
 ## 4. Train
 
@@ -113,28 +101,32 @@ derived `route`, is Recipe code: `training/router_target.py`, which the spec nam
 `target.script`. Those two files are all the training the Recipe ships.
 
 Train it on the platform, which builds the examples from the spec's labels, trains on the
-project's `training` endpoint and scores base against tuned on the holdout:
+project's `training` endpoint, tracks a test loss and scores base against tuned on the holdout:
 
 ```bash
 introspection tasks create --kind training -r prompt-router
 ```
 
-Or locally, with `training/train.py`, on the files `lib.build_dataset` wrote. It runs the same
-introspection-transform trainer and sampler the platform does:
+Or locally, with `training/train.py`, which makes the same introspection-transform calls the
+platform's `training-run` does. Its examples come from a conversations export with annotations
+(the spans `select` picks, each target built by `router_target.py`, through `span_to_example`
+and `sft_row`) or from a file of chat rows:
 
 ```bash
 cd training
 export FIREWORKS_API_KEY=...
-uv run --extra sdk python train.py                     # free: renders and checks every row
-uv run --extra sdk python train.py --launch            # trains, then scores base vs tuned on the holdout
-uv run --extra sdk python train.py --launch --base-model accounts/fireworks/models/glm-5p3-flash
+introspection conversations export --include annotations > spans.jsonl
+uv run --extra sdk python train.py --spans spans.jsonl            # free: renders and checks every row
+uv run --extra sdk python train.py --spans spans.jsonl --launch   # trains, then scores base vs tuned
+uv run --extra sdk python train.py --file ../train.jsonl --launch --base-model accounts/fireworks/models/glm-5p3-flash
 ```
 
+`train.validation_fraction` of the examples is held out for a test loss after every
+`train.eval_every` steps and the last; the spec's holdout cases are then sampled from base and
+tuned and scored. A chat row with no `trainable` flags trains its last assistant reply.
 `--base-model` (a Fireworks base model `train.py` knows the tokenizer of) and `--tokenizer` (its
 Hugging Face repo, for any other) override the spec, as a training task's `metadata.training`
-does. The run is promoted to `accounts/<account>/models/prompt-router-<training id>`.
-`training/out/runs/<training id>.json`
-records the run and its scores.
+does. The run is promoted to `accounts/<account>/models/prompt-router-<training id>`. `training/out/runs/<training id>.json` records the run, its test losses and scores.
 
 ## 5. Prompt the trained model
 
@@ -143,7 +135,7 @@ Every model, base or trained, is prompted the way it was trained: the agent's sy
 object. Run these from `training/`:
 
 ```bash
-SYSTEM=$(uv run python -c "from lib.config import ROOT, load_config, system_prompt; print(system_prompt(load_config(ROOT / 'training/prompt-router.yaml')))")
+SYSTEM=$(uv run python -c "import yaml; print(yaml.safe_load(open('../agents/agent.yaml'))['system_instructions']['content'].rstrip())")
 PROMPT="Write a Java method that checks whether a year is a leap year."
 ```
 

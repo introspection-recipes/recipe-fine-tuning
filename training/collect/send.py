@@ -3,7 +3,7 @@
 The expected answer, when the input has one, stays in the local manifest and never goes into the
 task: anything in a task's metadata is readable inside the sandbox.
 
-  uv run python -m lib.send --data train.jsonl --runtime prompt-router -e development --limit 20
+  uv run python -m collect.send --data ../train.jsonl --runtime prompt-router -e development --limit 20
 """
 
 import argparse
@@ -13,10 +13,12 @@ import sys
 import time
 from pathlib import Path
 
-from .config import ROOT, cli, load_config, parse_reply
+from router_target import parse_reply
+
+from .common import ROOT, cli
 
 
-def rows(path: Path, config: dict) -> list[dict]:
+def rows(path: Path) -> list[dict]:
     out = []
     for line in path.read_text().splitlines():
         if not line.strip():
@@ -25,7 +27,7 @@ def rows(path: Path, config: dict) -> list[dict]:
         if "messages" in row:
             prompt = next(m["content"] for m in row["messages"] if m["role"] == "user")
             answer = next((m["content"] for m in row["messages"] if m["role"] == "assistant"), None)
-            out.append({"prompt": prompt, "expected": parse_reply(answer, config)})
+            out.append({"prompt": prompt, "expected": parse_reply(answer)})
         else:
             out.append({"prompt": row["prompt"], "expected": row.get("expected")})
     return out
@@ -46,12 +48,10 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=20)
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--batch", default=time.strftime("%Y%m%d-%H%M%S"))
-    parser.add_argument("--config", type=Path, default=ROOT / "training/prompt-router.yaml")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
-    config = load_config(args.config)
-    selected = rows(args.data, config)
+    selected = rows(args.data)
     random.Random(args.seed).shuffle(selected)
     selected = selected[: args.limit]
 
