@@ -3,7 +3,7 @@
 The expected answer, when the input has one, stays in the local manifest and never goes into the
 task: anything in a task's metadata is readable inside the sandbox.
 
-  uv run python -m router_training.send --data train.jsonl --runtime prompt-router -e development --limit 20
+  uv run python -m lib.send --data train.jsonl --runtime prompt-router -e development --limit 20
 """
 
 import argparse

@@ -4,8 +4,8 @@ A prompt with an expected answer is checked against it: `router-correct` or `rou
 field labels of the expected answer and a comment naming the fields that differ. A prompt without
 one gets `router-needs-review`, for a person to set the field labels and `router-corrected`.
 
-  uv run python -m router_training.label --create-tags            # once per project
-  uv run python -m router_training.label out/batches/<batch>.jsonl
+  uv run python -m lib.label --create-tags            # once per project
+  uv run python -m lib.label out/batches/<batch>.jsonl
 """
 
 import argparse

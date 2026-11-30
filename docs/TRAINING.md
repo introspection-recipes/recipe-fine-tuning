@@ -82,8 +82,8 @@ endpoint row has one kind, so a provider used for both is one credential referen
 | `kind: llm` | `api.fireworks.ai` | agents chatting with a base or trained model | the runtime's egress |
 
 Each surface sees only its own kind. A project can train on Fireworks without its agents being
-allowed to call Fireworks, and the reverse. Tinker needs only the `training` row: it has no chat
-API.
+allowed to call Fireworks, and the reverse. Tinker takes both rows too: its OpenAI-compatible API serves a trained `tinker://` checkpoint, on
+its own host.
 
 ### 2. Training spec: versioned with the Recipe
 
@@ -228,11 +228,11 @@ The two cookbooks share one renderer API (`build_generation_prompt`, `parse_resp
 3. Parse each reply and score it against the reference, field by field.
 
 That loop writes the `eval` file and the row's headline scores. It is billed per sampled token,
-and no endpoint exists until the owner adopts the model. `router_training/sample.py` is this
+and no endpoint exists until the owner adopts the model. `training/lib/sample.py` is this
 loop.
 
 Rows are rendered once, with the base model's chat template and only the reply tokens weighted,
-so the same `dataset` file feeds either adapter. `router_training/tinker_sft.py` in this
+so the same `dataset` file feeds either adapter. `training/sft-cookbook/providers/tinker.py` in this
 repository is that loop for Tinker.
 
 **Retries resume, never restart.** The script appends each checkpoint path to the run's
@@ -253,7 +253,7 @@ scores. Registering the model as an `llm` endpoint, pointing a runtime's `ai.mod
 starting an experiment with base and tuned arms scored by the Recipe's judges is something the
 owner chooses.
 
-This repository's `training/router_training` is the same script run by hand: `build_dataset` is
+This repository's `training/` is the same script run by hand: `build_dataset` is
 the optional build, and `train` with `provider: fireworks` or `provider: tinker` is the loop.
 
 ## Serving the trained model: the agent routes to it once it is ready
@@ -269,7 +269,7 @@ ai:
 
 A succeeded run whose model has been **adopted** for a runtime and environment adds a model route:
 `fireworks/accounts/fireworks/models/muse-glimmer-30b` becomes
-`fireworks/accounts/<account>/models/muse-starter-sl-<training id>`. The route is resolved into the
+`fireworks/accounts/<account>/models/router-muse-<training id>`. The route is resolved into the
 spawn context, so the next session uses the tuned model and the agent YAML still names its base.
 The route switches on only when the provider says the model is servable. Until then, and after
 the owner removes it, the agent runs on the base model.
@@ -283,7 +283,7 @@ What exists, what was checked, and what is missing:
 | A model id Pi's catalog does not list (`muse-glimmer-30b`, any trained model) | **missing.** `buildModel` throws `Unknown Pi model`. Resolve an unlisted `fireworks/accounts/<a>/models/<m>` by cloning Fireworks' `openai-completions` template, with context length and price from the trained-model record |
 | The model can serve | **a provider step.** A Fireworks LoRA add-on needs a deployment, or serverless Specialized Model Inference where its base supports it. Glimmer 30B has `supportsServerless: false`, so a trained Glimmer adapter is `READY` but answers 404 until deployed |
 | Managed (gateway) mode | **missing.** `llm-proxy` has no Fireworks backend and `MANAGED_LLM_PROVIDERS` no `FIREWORKS_API_KEY`. BYOK needs neither |
-| Tinker | a `tinker://` sampler path is sampled through Tinker's SDK, not a chat API. Serving a Tinker model to an agent needs its weights exported (`save_weights_external`) and hosted elsewhere |
+| Tinker | **serves without a deployment.** Tinker's OpenAI-compatible API takes a `tinker://` sampler path as the model name (`https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1`; production needs waitlist access). **Checked:** a trained Inkling 2 Mini checkpoint answered a held-out prompt with the right routing object. An agent would reach it as an OpenAI-compatible `llm` endpoint for that host |
 
 ## Correlation: one id, both directions
 
@@ -307,9 +307,9 @@ The other direction is the row's `provider_ref` (the provider's session, run and
 each checkpoint path) plus the `checkpoints` file. A provider object without the id is not one of
 ours, so cleanup and cost attribution can match on it.
 
-This repository does this already. `router_training.train`:
+This repository does this already. Each `training/<option>/train.py`:
 - mints the id;
-- passes it as the Fireworks starter's `--run-id`, so the model is `muse-starter-sl-<id>`;
+- names the Fireworks model `<model_prefix>-<id>` (the profile's prefix, such as `router-muse`);
 - puts it in Tinker's `user_metadata`;
 - writes `training/out/runs/<id>.json` with the provider's ids.
 

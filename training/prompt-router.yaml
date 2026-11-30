@@ -64,25 +64,54 @@ output:
   # Also write preference pairs (chosen = target, rejected = the wrong reply) for DPO.
   preference_pairs: true
 
-# Fine-tuning: one provider per run. Each reads its key from the environment until the platform
-# holds it as an org-level integration.
+# Fine-tuning. A run trains one model profile: `model` here, or `--model`. The profile names the
+# provider that trains it, so choosing a model chooses the provider. Every option in training/
+# (sft-sdk/, sft-cookbook/) trains any profile; `extra` is what sft-cookbook installs for it
+# (sft-sdk always uses the `sdk` extra). Providers read their key from the environment until the
+# platform holds it as an org-level integration.
 train:
-  provider: fireworks           # or tinker
+  model: muse-glimmer-30b       # a key of `models`
   file: training/out/train.jsonl
+  validation_file: training/out/validation.jsonl
+  hyperparameters:              # shared by every profile; a profile's own `hyperparameters` override them
+    lora_rank: 8
+    lora_alpha: 32
+    epochs: 1
+    batch_size: 16
+    learning_rate: 1.0e-4
+    max_seq_len: 2048           # Fireworks serverless needs one; rows longer than it are reported by prepare
+    seed: 0
   providers:
     fireworks:
       key_env: FIREWORKS_API_KEY
-      starter: training.examples.sft.muse_glimmer_starter   # from the fireworks-training-cookbook package
-      surface: serverless
+    tinker:
+      key_env: TINKER_API_KEY   # https://tinker-docs.thinkingmachines.ai/tinker/quickstart/
+  models:
+    muse-glimmer-30b:
+      provider: fireworks
+      extra: muse
       base_model: accounts/fireworks/models/muse-glimmer-30b
       tokenizer_model: meta-models/Muse-Glimmer-30B
       renderer: muse_glimmer
-      lora_alpha: 32
-    tinker:
-      key_env: TINKER_API_KEY   # https://tinker-docs.thinkingmachines.ai/tinker/quickstart/
-      base_model: Qwen/Qwen3-8B
+      model_prefix: router-muse   # the trained model is accounts/<account>/models/router-muse-<training id>
+      # Serving: an on-demand deployment. Glimmer has no serverless inference, base or LoRA.
+    glm-5p3-flash:
+      provider: fireworks
+      extra: glm53
+      base_model: accounts/fireworks/models/glm-5p3-flash
+      tokenizer_model: zai-org/GLM-5.3-Flash
+      renderer: glm53_flash
+      model_prefix: router-glm53
+      # Serving: serverless LoRA (Specialized Model Inference, enabled per account on request), or a
+      # deployment. GLM 5.3 Flash reasons: call it with reasoning_effort "low".
+    inkling-2-mini:
+      provider: tinker
+      extra: tinker
+      base_model: thinkingmachines/Inkling-2-Mini:peft:65536:free   # the free variant: 64K context, rate limited
+      tokenizer_model: thinkingmachines/Inkling-2-Mini
       renderer: null            # null: tinker_cookbook's recommended renderer for the base model
-      lora_rank: 8
-      epochs: 1
-      batch_size: 16
-      learning_rate: 1.0e-4
+    qwen3-8b:
+      provider: tinker
+      extra: tinker
+      base_model: Qwen/Qwen3-8B
+      renderer: null
