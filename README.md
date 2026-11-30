@@ -29,7 +29,7 @@ The same prompt-router agent and training package, with a different default mode
 
 The whole path from the CLI in a new project, then the same from the console. It needs
 `introspection` 0.106 or later (`conversations import`, `tasks create --label` and `--training`,
-and training endpoints), [uv](https://docs.astral.sh/uv/), and a Fireworks key as
+and `endpoints create --provider`), [uv](https://docs.astral.sh/uv/), and a Fireworks key as
 `FIREWORKS_API_KEY`.
 
 **Publish the Recipe as a Runtime** in the project you log in to:
@@ -39,12 +39,13 @@ introspection login
 introspection runtimes create --yes                   # prompt-router, from this checkout
 ```
 
-**Give the project the Fireworks key and a training endpoint.** The key is stored write-only and
-the endpoint names it; the agent and its training both use it.
+**Give the project the Fireworks key.** It's stored write-only, and one LLM key both trains and
+serves: the agent, its training and the trained model all use it.
 
 ```bash
 introspection bindings credentials create --name FIREWORKS_API_KEY --from-env FIREWORKS_API_KEY
-introspection bindings endpoints create --kind training --name fireworks --provider fireworks --credential FIREWORKS_API_KEY
+introspection bindings endpoints create --kind llm --name fireworks \
+  --provider fireworks --credential FIREWORKS_API_KEY
 ```
 
 **Import the labelled dataset.** `collect.seed` downloads Fireworks' 600-row prompt-router
@@ -55,7 +56,8 @@ conversation on the Runtime with those labels, and `--label router-seed` marks t
 ```bash
 cd training
 uv run python -m collect.seed                         # writes ../train.labelled.jsonl
-introspection conversations import ../train.labelled.jsonl -r prompt-router -e staging --label router-seed --wait
+introspection conversations import ../train.labelled.jsonl \
+  -r prompt-router -e staging --label router-seed --wait
 ```
 
 The task's result counts the conversations and labels it wrote and names any line it refused.
@@ -63,15 +65,17 @@ Each label is now a dataset on the console's Datasets page; `router-seed` holds 
 
 **Train on a label.** A training task given `--label` trains on that label's rows. From this
 checkout it takes the base model from the spec (GLM 5.3 Flash) and the project's
-one training endpoint. Opening the task shows the run's page, where the train and test loss draw
+one LLM key. Opening the task shows the run's page, where the train and test loss draw
 as it goes:
 
 ```bash
-introspection tasks create --kind training -r prompt-router -e staging --label router-seed   # prints the task
+introspection tasks create --kind training -r prompt-router -e staging \
+  --label router-seed --max-steps 10                  # prints the task
 introspection open --task <training id> --wait
 ```
 
-The run saves the label's rows as its dataset file (Export on its page), holds 10% out for a test
+`--max-steps 10` keeps the first run to a few minutes; leave it off for the spec's full run. The
+run saves the label's rows as its dataset file (Export on its page), holds 10% out for a test
 loss every 5 steps and after the last, and trains on Fireworks, billed per token at its rates.
 `--wait` returns when the run ends, or when Return to agent is clicked on the page, and prints
 the run's result.
@@ -89,9 +93,9 @@ It answers with the routing object. Fireworks serves a trained GLM adapter only 
 serverless LoRA for the account ([Prompt the trained model](#5-prompt-the-trained-model)); until
 then the spec's fallback answers, the base GLM 5.3 Flash, so the chat runs either way.
 
-**The same from the console.** Publish the Runtime and add a Fireworks training endpoint under the
-project's Bindings. The import runs from the CLI. Then open the `router-seed` dataset, press
-**Train**, and pick the Fireworks endpoint and GLM 5.3 Flash. The training's page follows the loss
+**The same from the console.** Publish the Runtime and add a Fireworks LLM key under the project's
+Bindings (New Binding → LLM Key → Fireworks). The import runs from the CLI. Then open the `router-seed` dataset, press
+**Train**, and pick the Fireworks key and GLM 5.3 Flash. The training's page follows the loss
 and test loss live, links to the run on Fireworks, exports the dataset it trained on, and opens a
 chat with the trained model.
 
