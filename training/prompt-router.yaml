@@ -1,117 +1,30 @@
-# How annotated prompt-router conversations become a training dataset.
-# router_training.build_dataset reads this; router_training.label reads `verdicts` and `fields`.
+# The prompt router's training spec (docs/TRAINING.md §2): which labelled conversations become
+# examples, how a target is built, and what is trained. The platform's `training-run` reads it;
+# train.py runs the same thing locally.
 
-name: prompt-router
-agent: agent                    # the agent this trains, by name; its system prompt is what the rows carry
+agent: agent                    # the agent it trains; its system prompt is what the examples carry
 
-# The classification the model answers with, in the order it must write the keys.
-schema:
-  complexity: {type: integer, values: [1, 2, 3, 4, 5]}
-  math: {type: boolean}
-  code: {type: boolean}
-  reasoning: {type: boolean}
-  route: {type: enum, values: ["small model", "big model"]}
-
-# route is derived from the other fields; a target that disagrees is fixed (or dropped, with "drop").
-derive:
-  route:
-    rule: small_if
-    when: {complexity: [1, 2], math: false, code: false}
-    then: "small model"
-    else: "big model"
-    on_mismatch: fix
-
-# Labels a reviewer (or label.py) puts on the reply's chat span.
-verdicts:
-  correct: router-correct            # the agent's reply is the target as written
-  wrong: router-wrong                # the reply is wrong; the field labels say what it should be
-  needs_review: router-needs-review  # nobody has checked it yet
-  corrected: router-corrected        # a person set the field labels by hand
-
-# Field labels: each label sets one field of the target. A boolean field is false when its
-# label is absent, but only on a span that also carries a complexity label (a complete set).
-fields:
-  complexity:
-    complexity-1: 1
-    complexity-2: 2
-    complexity-3: 3
-    complexity-4: 4
-    complexity-5: 5
-  math:
-    needs-math: true
-  code:
-    needs-code: true
-  reasoning:
-    needs-reasoning: true
-  route:
-    route-small: "small model"
-    route-big: "big model"
-
-# Which spans make it into the dataset, and where each target comes from.
 select:
-  include: [router-correct, router-wrong, router-corrected]
+  include: [router-correct, router-wrong, router-corrected]   # datasets (annotation labels) to train on
   exclude: [router-needs-review]
-  # First source that yields a complete, valid target wins.
-  target_from: [field_labels, reply_if_correct]
-  # Prompts the eval suite holds out never enter training.
-  holdout: evals/vitest/route-held-out.eval.jsonl
+  holdout: evals/vitest/route-held-out.eval.jsonl              # never trained on; scored base vs tuned
 
-# Output files, in the shape Fireworks supervised fine-tuning reads ({"messages": [...]}).
-output:
-  format: chat_messages
-  dir: training/out
-  split: {train: 0.9, validation: 0.1, by: conversation_id, seed: 7}
-  # Also write preference pairs (chosen = target, rejected = the wrong reply) for DPO.
-  preference_pairs: true
+# Labels become the routing object in Recipe code: the label-to-field mapping and the derived route.
+target:
+  script: training/router_target.py
 
-# Fine-tuning. A run trains one model profile: `model` here, or `--model`. The profile names the
-# provider that trains it, so choosing a model chooses the provider. Every option in training/
-# (sft-sdk/, sft-cookbook/) trains any profile; `extra` is what sft-cookbook installs for it
-# (sft-sdk always uses the `sdk` extra). Providers read their key from the environment until the
-# platform holds it as an org-level integration.
 train:
-  model: muse-glimmer-30b       # a key of `models`
-  file: training/out/train.jsonl
-  validation_file: training/out/validation.jsonl
-  hyperparameters:              # shared by every profile; a profile's own `hyperparameters` override them
-    lora_rank: 8
-    lora_alpha: 32
-    epochs: 1
-    batch_size: 16
-    learning_rate: 1.0e-4
-    max_seq_len: 2048           # Fireworks serverless needs one; rows longer than it are reported by prepare
-    seed: 0
-  providers:
-    fireworks:
-      key_env: FIREWORKS_API_KEY
-    tinker:
-      key_env: TINKER_API_KEY   # https://tinker-docs.thinkingmachines.ai/tinker/quickstart/
-  models:
-    muse-glimmer-30b:
-      provider: fireworks
-      extra: muse
-      base_model: accounts/fireworks/models/muse-glimmer-30b
-      tokenizer_model: meta-models/Muse-Glimmer-30B
-      renderer: muse_glimmer
-      model_prefix: router-muse   # the trained model is accounts/<account>/models/router-muse-<training id>
-      # Serving: an on-demand deployment. Glimmer has no serverless inference, base or LoRA.
-    glm-5p3-flash:
-      provider: fireworks
-      extra: glm53
-      base_model: accounts/fireworks/models/glm-5p3-flash
-      tokenizer_model: zai-org/GLM-5.3-Flash
-      renderer: glm53_flash
-      model_prefix: router-glm53
-      # Serving: serverless LoRA (Specialized Model Inference, enabled per account on request), or a
-      # deployment. GLM 5.3 Flash reasons: call it with reasoning_effort "low".
-    inkling-2-mini:
-      provider: tinker
-      extra: tinker
-      base_model: thinkingmachines/Inkling-2-Mini:peft:65536:free   # the free variant: 64K context, rate limited
-      tokenizer_model: thinkingmachines/Inkling-2-Mini
-      renderer: null            # null: tinker_cookbook's recommended renderer for the base model
-    qwen3-8b:
-      provider: tinker
-      extra: tinker
-      base_model: Qwen/Qwen3-8B
-      renderer: null
+  method: sft
+  provider: fireworks
+  base_model: accounts/fireworks/models/muse-glimmer-30b
+  lora_rank: 8
+  epochs: 1
+  batch_size: 16
+  learning_rate: 1.0e-4
+  max_seq_len: 2048
+  seed: 0
+  validation_fraction: 0.1
+
+evaluate:
+  max_tokens: 256
+  temperature: 0

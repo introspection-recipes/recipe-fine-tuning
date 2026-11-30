@@ -228,12 +228,12 @@ The two cookbooks share one renderer API (`build_generation_prompt`, `parse_resp
 3. Parse each reply and score it against the reference, field by field.
 
 That loop writes the `eval` file and the row's headline scores. It is billed per sampled token,
-and no endpoint exists until the owner adopts the model. `training/lib/sample.py` is this
+and no endpoint exists until the owner adopts the model. `training/train.py`'s scoring is this
 loop.
 
 Rows are rendered once, with the base model's chat template and only the reply tokens weighted,
-so the same `dataset` file feeds either adapter. `training/sft-cookbook/providers/tinker.py` in this
-repository is that loop for Tinker.
+so the same `dataset` file feeds either adapter. introspection-transform's `train()`, which
+`training/train.py` in this repository calls, is that loop for both.
 
 **Retries resume, never restart.** The script appends each checkpoint path to the run's
 `checkpoints` file as it saves it. A process task the workflow retries reads that file and resumes
@@ -269,7 +269,7 @@ ai:
 
 A succeeded run whose model has been **adopted** for a runtime and environment adds a model route:
 `fireworks/accounts/fireworks/models/muse-glimmer-30b` becomes
-`fireworks/accounts/<account>/models/router-muse-<training id>`. The route is resolved into the
+`fireworks/accounts/<account>/models/prompt-router-<training id>`. The route is resolved into the
 spawn context, so the next session uses the tuned model and the agent YAML still names its base.
 The route switches on only when the provider says the model is servable. Until then, and after
 the owner removes it, the agent runs on the base model.
@@ -307,9 +307,9 @@ The other direction is the row's `provider_ref` (the provider's session, run and
 each checkpoint path) plus the `checkpoints` file. A provider object without the id is not one of
 ours, so cleanup and cost attribution can match on it.
 
-This repository does this already. Each `training/<option>/train.py`:
+This repository does this already. `training/train.py`:
 - mints the id;
-- names the Fireworks model `<model_prefix>-<id>` (the profile's prefix, such as `router-muse`);
+- names the Fireworks model `prompt-router-<id>`;
 - puts it in Tinker's `user_metadata`;
 - writes `training/out/runs/<id>.json` with the provider's ids.
 

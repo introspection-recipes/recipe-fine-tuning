@@ -60,7 +60,7 @@ uv run python -m lib.build_dataset out/batches/*.jsonl
     with its lineage and labels;
   - `train.jsonl` and `validation.jsonl`, its SFT view, which both providers read;
   - `preference.jsonl`, its chosen/rejected view for preference training;
-  - `holdout.jsonl`, the eval suite's prompts with their labels, for `lib.sample`;
+  - `holdout.jsonl`, the eval suite's prompts with their labels, scored by `train.py`;
   - `stats.json`.
 
 `uv run python -m lib.selftest --data ../train.jsonl` runs label and build offline on
@@ -68,55 +68,35 @@ a faked export and checks that every example comes back with its original answer
 
 ## 4. Train
 
-A run trains one **model profile** from `train.models` in `training/prompt-router.yaml`. The
-profile names the base model and the provider that trains it, so choosing a model chooses the
-provider:
+`training/prompt-router.yaml` is the Recipe's training spec, in the platform's format
+([docs/TRAINING.md](docs/TRAINING.md) §2): the datasets to train on, the holdout, the base model
+and provider, and the hyperparameters. The router's own logic, the label-to-field mapping and the
+derived `route`, is Recipe code: `training/router_target.py`, which the spec names as its
+`target.script`. Those two files are all the training the Recipe ships.
 
-| Profile (`--model`) | Provider | Base model |
-| --- | --- | --- |
-| `muse-glimmer-30b` (default) | Fireworks | `accounts/fireworks/models/muse-glimmer-30b` |
-| `glm-5p3-flash` | Fireworks | `accounts/fireworks/models/glm-5p3-flash` |
-| `inkling-2-mini` | Tinker | `thinkingmachines/Inkling-2-Mini:peft:65536:free` |
-| `qwen3-8b` | Tinker | `Qwen/Qwen3-8B` |
+Train it on the platform, which builds the examples from the spec's labels, trains on the
+project's `training` endpoint and scores base against tuned on the holdout:
 
-Each training option is a folder in `training/`, named by method and engine; every option
-trains any profile. `training/lib/` holds what they share: the spec, the dataset build, the
-training id and run record, and scoring.
+```bash
+introspection tasks create --kind training -r prompt-router
+```
 
-| Option | Trains with | Extra |
-| --- | --- | --- |
-| [`sft-sdk/`](training/sft-sdk/README.md) | introspection-transform's trainer: one loop for Fireworks and Tinker | `sdk` |
-| [`sft-cookbook/`](training/sft-cookbook/README.md) | each provider's own cookbook: Fireworks' `sft_loop`, tinker_cookbook | the profile's: `muse`, `glm53`, `tinker` |
+Or locally, with `training/train.py`, on the files `lib.build_dataset` wrote. It runs the same
+introspection-transform trainer and sampler the platform does:
 
 ```bash
 cd training
-export FIREWORKS_API_KEY=...        # or TINKER_API_KEY for a Tinker profile
-uv run --extra sdk python sft-sdk/train.py prepare --model glm-5p3-flash             # free: renders the rows, prints a training id
-uv run --extra sdk python sft-sdk/train.py launch <id> --model glm-5p3-flash         # billable
-uv run --extra glm53 python sft-cookbook/train.py launch <id> --model glm-5p3-flash  # the same through the cookbook
+export FIREWORKS_API_KEY=...        # or TINKER_API_KEY for a Tinker base model
+uv run --extra sdk python train.py                     # free: renders and checks every row
+uv run --extra sdk python train.py --launch            # trains, then scores base vs tuned on the holdout
+uv run --extra sdk python train.py --launch --base-model thinkingmachines/Inkling-2-Mini:peft:65536:free
 ```
 
-`prepare` renders every row the way training will and reports token counts, what each row
-trains on, and any row longer than `max_seq_len`. It mints the run's training id (a UUIDv7) and
-records it in `training/out/runs/<id>.json`. The same id names the run on the provider's side:
-the Fireworks model `<model_prefix>-<id>`, and `introspection_training_id` in Tinker's
-`user_metadata`. Rows in the [Introspection training format](docs/TRAINING_FORMAT.md) train
-only their `trainable` messages. Hyperparameters shared by every profile are under
-`train.hyperparameters`; a profile's own `hyperparameters` override them.
-
-Then score base against tuned on the held-out prompts (`training/out/holdout.jsonl`), with no
-deployment, for a model from either option. Each run writes one prediction per line and prints
-exact-match and per-field accuracy:
-
-```bash
-uv run --extra sdk python -m lib.sample --model glm-5p3-flash                                           # base
-uv run --extra sdk python -m lib.sample --model glm-5p3-flash --trained accounts/<a>/models/<adapter>   # tuned
-uv run --extra sdk python -m lib.sample --model inkling-2-mini --trained tinker://<run>/sampler_weights/final
-```
-
-Base models that reason before answering need room: pass `--max-tokens 2048` when sampling one.
-Glimmer LoRA SFT on Fireworks is free only for jobs started before 2026-12-01 00:00 Pacific time;
-the Inkling 2 Mini free variant is rate limited and capped at 64K context.
+`--base-model` (and `--tokenizer`, for a base model `train.py` does not know) override the spec,
+as a training task's `metadata.training` does; the provider follows from the base model. A
+Fireworks run is promoted to `accounts/<account>/models/prompt-router-<training id>`; a Tinker
+run ends at a `tinker://…/sampler_weights/final` path. `training/out/runs/<training id>.json`
+records the run and its scores.
 
 ## 5. Prompt the trained model
 
@@ -165,7 +145,7 @@ reply = client.chat.completions.create(
 print(reply.choices[0].message.content)   # {"complexity": 2, "math": false, "code": true, ...}
 ```
 
-- The base model is the profile's `base_model` in place of the `tinker://` path. Base Inkling
+- The base model is the spec's `train.base_model` in place of the `tinker://` path. Base Inkling
   reasons before it answers, so give it more `max_completion_tokens`.
 - This is Tinker's testing endpoint. The production endpoint,
   `https://inference.thinkingmachines.dev/prod/oai/api/v1`, needs access from Tinker's waitlist,
@@ -177,10 +157,10 @@ print(reply.choices[0].message.content)   # {"complexity": 2, "math": false, "co
 ### Fireworks: a trained adapter serves once it is loaded
 
 A trained Fireworks adapter answers through the same OpenAI-compatible API, with its model name,
-`accounts/<account>/models/<model_prefix>-<training id>`, once something serves it. Until then
+`accounts/<account>/models/prompt-router-<training id>`, once something serves it. Until then
 the call returns `404 Model not found, inaccessible, and/or not deployed`.
 
-| Profile | How the trained adapter serves |
+| Base model | How the trained adapter serves |
 | --- | --- |
 | `glm-5p3-flash` | Serverless, per token, once Fireworks enables serverless LoRA (Specialized Model Inference) for the account: ask your account team or support@fireworks.ai. Then load it, at no charge: `POST /v1/accounts/<account>/deployedModels` with `{"model": "accounts/<account>/models/<adapter>", "serverless": true}` |
 | `muse-glimmer-30b` | Only from an on-demand deployment, billed per GPU-second while it runs. Glimmer has no serverless inference, base or LoRA |
@@ -189,7 +169,7 @@ the call returns `404 Model not found, inaccessible, and/or not deployed`.
 curl https://api.fireworks.ai/inference/v1/chat/completions \
   -H "Authorization: Bearer $FIREWORKS_API_KEY" \
   -H "Content-Type: application/json" \
-  -d "$(jq -n --arg model "accounts/<account>/models/router-glm53-<training id>" --arg system "$SYSTEM" --arg prompt "$PROMPT" '{
+  -d "$(jq -n --arg model "accounts/<account>/models/prompt-router-<training id>" --arg system "$SYSTEM" --arg prompt "$PROMPT" '{
         model: $model,
         messages: [{role: "system", content: $system}, {role: "user", content: $prompt}],
         temperature: 0, reasoning_effort: "low"}')"
@@ -197,5 +177,5 @@ curl https://api.fireworks.ai/inference/v1/chat/completions \
 
 - The base GLM model, `accounts/fireworks/models/glm-5p3-flash`, answers this call today with no
   loading. It reasons, so keep `reasoning_effort: "low"`, or replies can come back empty.
-- With nothing serving the adapter, `lib.sample --trained <adapter>` still scores it
+- With nothing serving the adapter, introspection-transform's `sample()` still scores it
   in batch: it loads the adapter into a Serverless Training API session, billed per token.
