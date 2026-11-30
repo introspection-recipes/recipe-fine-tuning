@@ -1,4 +1,4 @@
-"""Build the training dataset from annotated prompt-router conversations, as training/prompt-router.yaml says.
+"""Build the training dataset locally from annotated prompt-router conversations, as training/prompt-router.yaml says.
 
 Reads the conversations' spans with their annotation state, through the CLI, keeps the reply spans
 the config selects, takes each target from the first source that yields a valid one, and writes
@@ -19,9 +19,12 @@ from pathlib import Path
 from .training_format import dpo, example, sft
 from .config import (
     attr,
-    ROOT, apply_derivation, cli, conversation_id, is_chat, load_config, parse_reply, read_jsonl,
-    reply_text, system_prompt, target_from_labels, to_text, user_text,
+    ROOT, cli, conversation_id, is_chat, load_config, read_jsonl,
+    reply_text, router_target, system_prompt, to_text, user_text,
 )
+
+OUT = "training/out"
+SPLIT_SEED = 7  # train/validation split by conversation, reproducible
 
 
 def export_spans(manifests: list[Path]) -> list[dict]:
@@ -32,18 +35,9 @@ def export_spans(manifests: list[Path]) -> list[dict]:
         return read_jsonl(cli("conversations", "export", "--ids-file", ids_file.name, "--include", "annotations", "--include", "comments"))
 
 
-def target_for(span: dict, labels: set[str], config: dict) -> tuple[dict | None, str]:
-    reply = parse_reply(reply_text(span), config)
-    for source in config["select"]["target_from"]:
-        if source == "field_labels":
-            target = target_from_labels(labels, config)
-        elif source == "reply_if_correct":
-            target = reply if config["verdicts"]["correct"] in labels else None
-        else:
-            raise ValueError(f"unknown target source {source!r}")
-        if target is not None:
-            return apply_derivation(target, config), source
-    return None, "none"
+def target_for(span: dict, labels: set[str]) -> dict | None:
+    """The spec's target script on the span's labels and reply: {"reply", "rejected"?}, or None."""
+    return router_target.target(labels, reply_text(span))
 
 
 def split_of(conversation: str, split: dict) -> str:
@@ -91,34 +85,31 @@ def build(spans: list[dict], config: dict) -> tuple[dict[str, list[dict]], Count
         if prompt in held_out:
             stats["skipped:held out for evals"] += 1
             continue
-        target, source = target_for(span, labels, config)
+        target = target_for(span, labels)
         if prompt is None or target is None:
             stats[f"skipped:no {'prompt' if prompt is None else 'target'}"] += 1
             continue
-        stats[f"target:{source}"] += 1
+        stats["target:" + ("corrected" if "rejected" in target else "as replied")] += 1
         # One row per prompt: the latest annotated reply wins.
-        latest[prompt] = (conversation_id(span) or span["trace_id"], {"span": span, "target": target, "labels": sorted(labels), "source": source})
+        latest[prompt] = (conversation_id(span) or span["trace_id"], {"span": span, "target": target, "labels": sorted(labels)})
 
+    split = {"train": 1 - config["train"].get("validation_fraction", 0.1), "seed": SPLIT_SEED}
     for prompt, (conversation, item) in latest.items():
         span = item["span"]
-        split = split_of(conversation, config["output"]["split"])
-        reply = reply_text(span)
-        wrong = reply is not None and parse_reply(reply, config) != item["target"]
         line = example(
             system,
             prompt,
-            to_text(item["target"], config),
+            item["target"]["reply"],
             {
                 "source": {"conversation_id": conversation, "trace_id": span["trace_id"], "span_id": span["span_id"]},
                 "labels": item["labels"],
                 "model": attr(span, "gen_ai", "request", "model"),
-                "target": item["source"],
-                "split": split,
+                "split": split_of(conversation, split),
             },
-            rejected=reply if wrong and config["output"].get("preference_pairs") else None,
+            rejected=item["target"].get("rejected"),
         )
         rows["examples"].append(line)
-        rows[split].append(sft(line))
+        rows[line["metadata"]["split"]].append(sft(line))
         if "rejected" in line:
             rows["preference"].append(dpo(line))
     return rows, stats
@@ -134,12 +125,10 @@ def main() -> None:
 
     spans = read_jsonl(args.spans.read_text()) if args.spans else export_spans(args.manifests)
     rows, stats = build(spans, config)
-    out = ROOT / config["output"]["dir"]
+    out = ROOT / OUT
     out.mkdir(parents=True, exist_ok=True)
     for name, items in rows.items():
-        if name == "preference" and not config["output"].get("preference_pairs"):
-            continue
-        random.Random(config["output"]["split"]["seed"]).shuffle(items)
+        random.Random(SPLIT_SEED).shuffle(items)
         (out / f"{name}.jsonl").write_text("".join(json.dumps(item, ensure_ascii=False) + "\n" for item in items))
         stats[f"rows:{name}"] = len(items)
     holdout = held_out_lines(config)

@@ -1,16 +1,22 @@
-"""Shared logic for the prompt-router dataset scripts: the config, the target schema and the span shape."""
+"""Shared logic for the prompt-router dataset scripts: the spec, the router's target and the span shape."""
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "training"))
+
+import router_target  # noqa: E402  (the spec's target script, which the training sandbox also runs)
 
 
 def load_config(path: Path) -> dict:
-    return yaml.safe_load(path.read_text())
+    """The training spec, with the router's own definitions from router_target.py beside it."""
+    spec = yaml.safe_load(path.read_text())
+    return {**spec, "schema": router_target.SCHEMA, "verdicts": router_target.VERDICTS, "fields": router_target.FIELDS}
 
 
 def agent_definition(name: str) -> dict:
@@ -52,22 +58,12 @@ def parse_reply(text: str | None, config: dict) -> dict | None:
 
 
 def derived_route(target: dict, config: dict) -> str:
-    rule = config["derive"]["route"]
-    small = all(
-        target[key] in expected if isinstance(expected, list) else target[key] == expected
-        for key, expected in rule["when"].items()
-    )
-    return rule["then"] if small else rule["else"]
+    return router_target.derived_route(target)
 
 
-def apply_derivation(target: dict, config: dict) -> dict | None:
-    """The target with its route made consistent, or None when the config says to drop a mismatch."""
-    route = derived_route(target, config)
-    if target["route"] == route:
-        return target
-    if config["derive"]["route"]["on_mismatch"] == "drop":
-        return None
-    return {**target, "route": route}
+def apply_derivation(target: dict, config: dict) -> dict:
+    """The target with its route made consistent with its other fields."""
+    return {**target, "route": router_target.derived_route(target)}
 
 
 def to_text(target: dict, config: dict) -> str:
