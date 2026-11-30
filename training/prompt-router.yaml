@@ -16,7 +16,7 @@ target:
 train:
   method: sft
   provider: fireworks
-  base_model: accounts/fireworks/models/muse-glimmer-30b
+  base_model: accounts/fireworks/models/glm-5p3-flash   # serverless, so the tuned model falls back to it
   lora_rank: 8
   epochs: 1
   batch_size: 16

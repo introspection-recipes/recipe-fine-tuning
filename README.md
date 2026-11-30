@@ -3,8 +3,8 @@
 A toy prompt-routing classifier, built as an Introspection Recipe, whose conversations become a
 fine-tuning dataset. The agent reads one prompt and answers with one JSON object saying whether a
 small or a big model should serve it. You chat with it, annotate its replies, build a
-`{"messages": [...]}` file in the shape of the cookbook's prompt-router example, and train Muse
-Glimmer 30B on Fireworks.
+`{"messages": [...]}` file in the shape of the cookbook's prompt-router example, and train GLM 5.3
+Flash on Fireworks, the model the agent itself runs.
 
 ```
 agents/agent.yaml            the classifier: no tools, its system prompt is the dataset's
@@ -23,7 +23,7 @@ docs/TRAINING_FORMAT.md      the one dataset format the export produces and both
 The same prompt-router agent and training package, with a different default model profile:
 
 - **TML**: [recipe-tml-classification](https://github.com/introspection-org/recipe-tml-classification), Inkling 2 Mini on Tinker (Thinking Machines)
-- **Fireworks** (this one): [recipe-fireworks-classification](https://github.com/introspection-org/recipe-fireworks-classification), Muse Glimmer 30B on Fireworks
+- **Fireworks** (this one): [recipe-fireworks-classification](https://github.com/introspection-org/recipe-fireworks-classification), GLM 5.3 Flash on Fireworks
 
 ## 1. Run the agent
 
@@ -122,7 +122,7 @@ project's training endpoint and the base model, since the spec doesn't supply th
 ```bash
 curl -sSL -o train.jsonl https://storage.googleapis.com/fireworks-onboarding-datasets/v1/prompt-router/train.jsonl
 introspection tasks create --kind training -r prompt-router --prompt @train.jsonl \
-  --metadata '{"training": {"provider_endpoint_id": "<training endpoint id>", "base_model": "accounts/fireworks/models/muse-glimmer-30b", "max_steps": 20}}'
+  --metadata '{"training": {"provider_endpoint_id": "<training endpoint id>", "base_model": "accounts/fireworks/models/glm-5p3-flash", "max_steps": 20}}'
 ```
 
 Or locally, with `training/train.py`, which makes the same introspection-transform calls the
