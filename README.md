@@ -77,6 +77,14 @@ passes only when all six score 1. The build never trains on these prompts.
 
 ## 3. Collect and annotate
 
+The prompts come from Fireworks' prompt-router onboarding dataset: 600 `{"messages": [...]}`
+rows, each the router's system prompt, a user prompt and the JSON answer. Download it to the
+repository root as `train.jsonl` (git ignores it):
+
+```bash
+curl -sSL -o train.jsonl https://storage.googleapis.com/fireworks-onboarding-datasets/v1/prompt-router/train.jsonl
+```
+
 ```bash
 cd training
 uv run python -m collect.send --data ../train.jsonl -r prompt-router -e staging --limit 50
