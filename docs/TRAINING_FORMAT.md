@@ -118,5 +118,5 @@ file, or a file the owner uploaded, and the adapters never change.
   new route, but it changes the API surface, so it goes to design review with the rest of Training.
 - **Access.** It reads under the same rule as `include=span`: the conversations read scope, and
   only the examples the caller may read.
-- **Until it exists.** This repository's `training/lib/training_format.py` builds the same lines
+- **Until it exists.** This repository's introspection-transform's `span_to_example` and `sft_row` builds the same lines
   from today's `include=span` export, which is enough for one-turn examples.
