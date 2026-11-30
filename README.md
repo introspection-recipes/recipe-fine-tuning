@@ -67,11 +67,12 @@ one training endpoint. Opening the task shows the run's page, where the train an
 as it goes:
 
 ```bash
-introspection tasks create --kind training -r prompt-router -e staging --label router-seed   # prints the task
+introspection tasks create --kind training -r prompt-router -e staging --label router-seed --max-steps 10   # prints the task
 introspection open --task <training id> --wait
 ```
 
-The run saves the label's rows as its dataset file (Export on its page), holds 10% out for a test
+`--max-steps 10` keeps the first run to a few minutes; leave it off for the spec's full run. The
+run saves the label's rows as its dataset file (Export on its page), holds 10% out for a test
 loss every 5 steps and after the last, and trains on Fireworks, billed per token at its rates.
 `--wait` returns when the run ends, or when Return to agent is clicked on the page, and prints
 the run's result.
