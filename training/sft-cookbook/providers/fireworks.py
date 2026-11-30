@@ -2,16 +2,15 @@
 
 The recipe takes the base model, tokenizer and renderer as configuration, so one code path
 trains every Fireworks model; the profile supplies them. The trained adapter is promoted to
-`accounts/<account>/models/<model_prefix>-<training id>`. Sampling needs no deployment: it
-loads that adapter into a LoRA session and samples a snapshot of it.
+`accounts/<account>/models/<model_prefix>-<training id>`.
 """
 
 import logging
 import os
 
-from ..config import ROOT
-from ..models import ModelProfile
-from .base import Files, Sampler, length_report, read_rows, train_on_what
+from lib.config import ROOT
+from lib.models import ModelProfile
+from lib.runs import Files, length_report, read_rows, train_on_what
 
 # Settings the recipe defaults differently from the Muse Glimmer starter this replaces.
 OPTIMIZER = {"grad_clip_norm": 1.0, "adam_beta2": 0.999, "weight_decay": 0.0}
@@ -104,6 +103,10 @@ def launch(profile: ModelProfile, hp: dict, files: Files, training_id: str, sett
         max_seq_len=hp["max_seq_len"],
         seed=hp.get("seed", 0),
         output_model_id=model_id(profile, training_id),
+        # Promotion happens before the recipe exits; closing then frees the account's concurrent-run
+        # slot for the base model at once, instead of when the session expires (a second run or a
+        # sampling session on the same base model gets a 429 until then).
+        close_session_on_exit=True,
         **OPTIMIZER,
     )
     sft_loop.main(config)
@@ -119,37 +122,3 @@ def cleanup(profile: ModelProfile, training_id: str, settings: dict) -> None:
         print(f"deleted accounts/{account}/models/{model_id(profile, training_id)}")
     except NotFoundError:
         print(f"accounts/{account}/models/{model_id(profile, training_id)} does not exist")
-
-
-def sampler(profile: ModelProfile, model: str | None, hp: dict, settings: dict, metadata: dict) -> Sampler:
-    from fireworks.training import sdk
-    from fireworks.training.sdk import FiretitanServiceClient
-    from training.renderer import get_text_content
-    from training.utils.serverless import enable_serverless_supervised_409_retry, serverless_base_url
-
-    _, tokenizer, renderer = _renderer(profile)
-    service = FiretitanServiceClient(
-        api_key=os.environ[settings["key_env"]],
-        base_url=serverless_base_url(os.environ.get("FIREWORKS_BASE_URL", "https://api.fireworks.ai")),
-        user_metadata=metadata,
-    )
-    enable_serverless_supervised_409_retry(service)
-    if model:
-        client = service.create_lora_training_client(
-            base_model=profile.base_model, rank=hp["lora_rank"], alpha=hp.get("lora_alpha", 32)
-        )
-        client.load_adapter(model).result()
-        path = client.save_weights_for_sampler("batch-sample").result().path
-        handle = service.create_sampling_client(model_path=path, tokenizer=tokenizer)
-    else:
-        handle = service.create_sampling_client(base_model=profile.base_model, tokenizer=tokenizer)
-
-    def sample(prompt, max_tokens: int):
-        params = sdk.SamplingParams(max_tokens=max_tokens, temperature=0.0, stop=renderer.get_stop_sequences())
-        return handle.sample(prompt=prompt, num_samples=1, sampling_params=params)
-
-    def close() -> None:
-        getattr(handle, "close", lambda: None)()
-        service.close()
-
-    return Sampler(renderer=renderer, sample=sample, close=close, text_of=get_text_content)

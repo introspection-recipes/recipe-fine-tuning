@@ -41,10 +41,10 @@ passes only when all six score 1. The build never trains on these prompts.
 
 ```bash
 cd training
-uv run python -m router_training.send --data ../train.jsonl -r prompt-router -e staging --limit 50
-uv run python -m router_training.label --create-tags        # once per project
-uv run python -m router_training.label out/batches/<batch>.jsonl
-uv run python -m router_training.build_dataset out/batches/*.jsonl
+uv run python -m lib.send --data ../train.jsonl -r prompt-router -e staging --limit 50
+uv run python -m lib.label --create-tags        # once per project
+uv run python -m lib.label out/batches/<batch>.jsonl
+uv run python -m lib.build_dataset out/batches/*.jsonl
 ```
 
 - **send** creates one task per prompt, tagged `batch:<id>`. The expected answer stays in the
@@ -60,58 +60,58 @@ uv run python -m router_training.build_dataset out/batches/*.jsonl
     with its lineage and labels;
   - `train.jsonl` and `validation.jsonl`, its SFT view, which both providers read;
   - `preference.jsonl`, its chosen/rejected view for preference training;
-  - `holdout.jsonl`, the eval suite's prompts with their labels, for `router_training.sample`;
+  - `holdout.jsonl`, the eval suite's prompts with their labels, for `lib.sample`;
   - `stats.json`.
 
-`uv run python -m router_training.selftest --data ../train.jsonl` runs label and build offline on
+`uv run python -m lib.selftest --data ../train.jsonl` runs label and build offline on
 a faked export and checks that every example comes back with its original answer.
 
 ## 4. Train
 
 A run trains one **model profile** from `train.models` in `training/prompt-router.yaml`. The
-profile names the base model, the provider that trains it, and the extra that installs that
-provider's dependencies, so choosing a model chooses the provider:
+profile names the base model and the provider that trains it, so choosing a model chooses the
+provider:
 
-| Profile (`--model`) | Provider | Extra | Base model |
-| --- | --- | --- | --- |
-| `muse-glimmer-30b` (default) | Fireworks | `muse` | `accounts/fireworks/models/muse-glimmer-30b` |
-| `glm-5p3-flash` | Fireworks | `glm53` | `accounts/fireworks/models/glm-5p3-flash` |
-| `inkling-2-mini` | Tinker | `tinker` | `thinkingmachines/Inkling-2-Mini:peft:65536:free` |
-| `qwen3-8b` | Tinker | `tinker` | `Qwen/Qwen3-8B` |
+| Profile (`--model`) | Provider | Base model |
+| --- | --- | --- |
+| `muse-glimmer-30b` (default) | Fireworks | `accounts/fireworks/models/muse-glimmer-30b` |
+| `glm-5p3-flash` | Fireworks | `accounts/fireworks/models/glm-5p3-flash` |
+| `inkling-2-mini` | Tinker | `thinkingmachines/Inkling-2-Mini:peft:65536:free` |
+| `qwen3-8b` | Tinker | `Qwen/Qwen3-8B` |
+
+Each training option is a folder in `training/`, named by method and engine; every option
+trains any profile. `training/lib/` holds what they share: the spec, the dataset build, the
+training id and run record, and scoring.
+
+| Option | Trains with | Extra |
+| --- | --- | --- |
+| [`sft-sdk/`](training/sft-sdk/README.md) | introspection-transform's trainer: one loop for Fireworks and Tinker | `sdk` |
+| [`sft-cookbook/`](training/sft-cookbook/README.md) | each provider's own cookbook: Fireworks' `sft_loop`, tinker_cookbook | the profile's: `muse`, `glm53`, `tinker` |
 
 ```bash
+cd training
 export FIREWORKS_API_KEY=...        # or TINKER_API_KEY for a Tinker profile
-uv run --extra glm53 python -m router_training.train prepare --model glm-5p3-flash          # free: renders the rows, prints a training id
-uv run --extra glm53 python -m router_training.train launch <id> --model glm-5p3-flash      # billable
-uv run --extra glm53 python -m router_training.train cleanup <id> --model glm-5p3-flash     # deletes the trained model
+uv run --extra sdk python sft-sdk/train.py prepare --model glm-5p3-flash             # free: renders the rows, prints a training id
+uv run --extra sdk python sft-sdk/train.py launch <id> --model glm-5p3-flash         # billable
+uv run --extra glm53 python sft-cookbook/train.py launch <id> --model glm-5p3-flash  # the same through the cookbook
 ```
 
-`prepare` renders every row the way training will, with the profile's tokenizer and renderer, and
-reports token counts, what each row trains on, and any row longer than `max_seq_len`. It mints the
-run's training id (a UUIDv7) and records it in `training/out/runs/<id>.json`. The same id names the
-run on the provider's side: the Fireworks model `<model_prefix>-<id>`, and `introspection_training_id`
-in Tinker's `user_metadata`. Pass `--training-id <id>` to `sample` to tag its sampling session too.
-
-- **Fireworks** trains through the cookbook's `sft_loop` recipe on the Serverless Training API, with
-  the profile's base model, tokenizer and renderer, and promotes the adapter to
-  `accounts/<account>/models/<model_prefix>-<id>`.
-- **Tinker** ([SDK](https://github.com/thinking-machines-lab/tinker),
-  [cookbook](https://github.com/thinking-machines-lab/tinker-cookbook)) runs a LoRA SFT loop with the
-  cookbook's renderer for the base model, and saves sampler weights to a `tinker://` path.
-
-Rows in the [Introspection training format](docs/TRAINING_FORMAT.md) train only their `trainable`
-messages; rows without the flags train the last assistant turn. Hyperparameters shared by every
-profile are under `train.hyperparameters`; a profile's own `hyperparameters` override them. Adding
-a model is a new entry under `train.models`; adding a provider is a module in
-`router_training/providers/` that implements `providers/base.py`.
+`prepare` renders every row the way training will and reports token counts, what each row
+trains on, and any row longer than `max_seq_len`. It mints the run's training id (a UUIDv7) and
+records it in `training/out/runs/<id>.json`. The same id names the run on the provider's side:
+the Fireworks model `<model_prefix>-<id>`, and `introspection_training_id` in Tinker's
+`user_metadata`. Rows in the [Introspection training format](docs/TRAINING_FORMAT.md) train
+only their `trainable` messages. Hyperparameters shared by every profile are under
+`train.hyperparameters`; a profile's own `hyperparameters` override them.
 
 Then score base against tuned on the held-out prompts (`training/out/holdout.jsonl`), with no
-deployment. Each run writes one prediction per line and prints exact-match and per-field accuracy:
+deployment, for a model from either option. Each run writes one prediction per line and prints
+exact-match and per-field accuracy:
 
 ```bash
-uv run --extra glm53 python -m router_training.sample --model glm-5p3-flash                                           # base
-uv run --extra glm53 python -m router_training.sample --model glm-5p3-flash --trained accounts/<a>/models/<adapter>   # tuned
-uv run --extra tinker python -m router_training.sample --model inkling-2-mini --trained tinker://<run>/sampler_weights/final
+uv run --extra sdk python -m lib.sample --model glm-5p3-flash                                           # base
+uv run --extra sdk python -m lib.sample --model glm-5p3-flash --trained accounts/<a>/models/<adapter>   # tuned
+uv run --extra sdk python -m lib.sample --model inkling-2-mini --trained tinker://<run>/sampler_weights/final
 ```
 
 Base models that reason before answering need room: pass `--max-tokens 2048` when sampling one.
@@ -125,7 +125,7 @@ Every model, base or trained, is prompted the way it was trained: the agent's sy
 object. Run these from `training/`:
 
 ```bash
-SYSTEM=$(uv run python -c "from router_training.config import ROOT, load_config, system_prompt; print(system_prompt(load_config(ROOT / 'training/prompt-router.yaml')))")
+SYSTEM=$(uv run python -c "from lib.config import ROOT, load_config, system_prompt; print(system_prompt(load_config(ROOT / 'training/prompt-router.yaml')))")
 PROMPT="Write a Java method that checks whether a year is a leap year."
 ```
 
@@ -197,5 +197,5 @@ curl https://api.fireworks.ai/inference/v1/chat/completions \
 
 - The base GLM model, `accounts/fireworks/models/glm-5p3-flash`, answers this call today with no
   loading. It reasons, so keep `reasoning_effort: "low"`, or replies can come back empty.
-- With nothing serving the adapter, `router_training.sample --trained <adapter>` still scores it
+- With nothing serving the adapter, `lib.sample --trained <adapter>` still scores it
   in batch: it loads the adapter into a Serverless Training API session, billed per token.

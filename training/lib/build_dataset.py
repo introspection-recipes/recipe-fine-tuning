@@ -4,8 +4,8 @@ Reads the conversations' spans with their annotation state, through the CLI, kee
 the config selects, takes each target from the first source that yields a valid one, and writes
 `{"messages": [system, user, assistant]}` rows: the shape the platform-free train.jsonl has.
 
-  uv run python -m router_training.build_dataset out/batches/*.jsonl
-  uv run python -m router_training.build_dataset --spans spans.jsonl   # an export already on disk
+  uv run python -m lib.build_dataset out/batches/*.jsonl
+  uv run python -m lib.build_dataset --spans spans.jsonl   # an export already on disk
 """
 
 import argparse

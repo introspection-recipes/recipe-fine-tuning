@@ -8,14 +8,20 @@ dependencies = ["pyyaml>=6.0"]
 [project.optional-dependencies]
 fireworks = ["fireworks-training-cookbook>=2026.11.13.1"]
 tinker = ["tinker>=0.40.1", "tinker-cookbook>=0.7.1", "transformers>=4.50"]
-# One extra per model profile in prompt-router.yaml (`train.models.<name>.extra`). The two Fireworks
-# models share the cookbook; naming them apart lets a profile's dependencies change on their own.
+# sft-cookbook/: one extra per model profile in prompt-router.yaml (`train.models.<name>.extra`). The
+# two Fireworks models share the cookbook; naming them apart lets a profile's dependencies change on their own.
 muse = ["router-training[fireworks]"]
 glm53 = ["router-training[fireworks]"]
+# introspection-transform's trainer (training/sft-sdk/, lib/sample.py): one loop for Fireworks and Tinker.
+sdk = ["introspection-transform[fireworks,tinker]"]
 
 [build-system]
 requires = ["setuptools>=70"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["router_training", "router_training.providers"]
+packages = ["lib"]
+
+[tool.uv.sources]
+# Until introspection-transform 0.3.0 is released (introspection-python-sdk#331).
+introspection-transform = { git = "https://github.com/introspection-org/introspection-python-sdk", subdirectory = "packages/introspection-transform", branch = "claude/ecstatic-shannon-grk6wy-trainer" }

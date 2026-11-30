@@ -65,9 +65,10 @@ output:
   preference_pairs: true
 
 # Fine-tuning. A run trains one model profile: `model` here, or `--model`. The profile names the
-# provider that trains it and the extra that installs that provider's dependencies, so choosing a
-# model chooses the provider. Providers read their key from the environment until the platform
-# holds it as an org-level integration.
+# provider that trains it, so choosing a model chooses the provider. Every option in training/
+# (sft-sdk/, sft-cookbook/) trains any profile; `extra` is what sft-cookbook installs for it
+# (sft-sdk always uses the `sdk` extra). Providers read their key from the environment until the
+# platform holds it as an org-level integration.
 train:
   model: muse-glimmer-30b       # a key of `models`
   file: training/out/train.jsonl

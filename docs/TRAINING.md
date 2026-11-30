@@ -228,11 +228,11 @@ The two cookbooks share one renderer API (`build_generation_prompt`, `parse_resp
 3. Parse each reply and score it against the reference, field by field.
 
 That loop writes the `eval` file and the row's headline scores. It is billed per sampled token,
-and no endpoint exists until the owner adopts the model. `router_training/sample.py` is this
+and no endpoint exists until the owner adopts the model. `training/lib/sample.py` is this
 loop.
 
 Rows are rendered once, with the base model's chat template and only the reply tokens weighted,
-so the same `dataset` file feeds either adapter. `router_training/providers/tinker.py` in this
+so the same `dataset` file feeds either adapter. `training/sft-cookbook/providers/tinker.py` in this
 repository is that loop for Tinker.
 
 **Retries resume, never restart.** The script appends each checkpoint path to the run's
@@ -253,7 +253,7 @@ scores. Registering the model as an `llm` endpoint, pointing a runtime's `ai.mod
 starting an experiment with base and tuned arms scored by the Recipe's judges is something the
 owner chooses.
 
-This repository's `training/router_training` is the same script run by hand: `build_dataset` is
+This repository's `training/` is the same script run by hand: `build_dataset` is
 the optional build, and `train` with `provider: fireworks` or `provider: tinker` is the loop.
 
 ## Serving the trained model: the agent routes to it once it is ready
@@ -307,7 +307,7 @@ The other direction is the row's `provider_ref` (the provider's session, run and
 each checkpoint path) plus the `checkpoints` file. A provider object without the id is not one of
 ours, so cleanup and cost attribution can match on it.
 
-This repository does this already. `router_training.train`:
+This repository does this already. Each `training/<option>/train.py`:
 - mints the id;
 - names the Fireworks model `<model_prefix>-<id>` (the profile's prefix, such as `router-muse`);
 - puts it in Tinker's `user_metadata`;

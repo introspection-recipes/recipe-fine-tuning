@@ -1,8 +1,5 @@
-"""Tinker: LoRA SFT through Tinker's training client, sampled through its sampling client.
-
-Training and sampling render rows with the same tinker_cookbook renderer (the profile's, or the
-cookbook's recommendation for the base model), so a trained model sees prompts exactly as it
-was trained on them. Rows in the Introspection format train only their `trainable` messages
+"""Tinker: LoRA SFT through Tinker's training client and tinker_cookbook's renderer (the
+profile's, or the cookbook's recommendation for the base model). Rows in the Introspection format train only their `trainable` messages
 (the cookbook's `customized` mode). The run ends by saving sampler
 weights; their `tinker://` path is the trained model. Tinker's session, run and checkpoints carry
 the training id in `user_metadata`.
@@ -14,8 +11,8 @@ the training id in `user_metadata`.
 import json
 import random
 
-from ..models import ModelProfile
-from .base import METADATA_KEY, Files, Sampler, length_report, read_rows, train_on_what
+from lib.models import ModelProfile
+from lib.runs import METADATA_KEY, Files, length_report, read_rows, train_on_what
 
 
 def check_dependencies() -> None:
@@ -107,22 +104,3 @@ def launch(profile: ModelProfile, hp: dict, files: Files, training_id: str, sett
 
 def cleanup(profile: ModelProfile, training_id: str, settings: dict) -> None:
     print("tinker: nothing to delete; a run's sampler weights stay under its tinker:// path")
-
-
-def sampler(profile: ModelProfile, model: str | None, hp: dict, settings: dict, metadata: dict) -> Sampler:
-    import tinker
-    from tinker import types
-    from tinker_cookbook import renderers
-
-    _, renderer = _renderer(profile)
-    service = tinker.ServiceClient(display_name="prompt-router-sample", user_metadata=metadata)
-    handle = service.create_sampling_client(model_path=model, base_model=None if model else profile.base_model).result()
-
-    def sample(prompt, max_tokens: int):
-        params = types.SamplingParams(max_tokens=max_tokens, temperature=0.0, stop=renderer.get_stop_sequences())
-        return handle.sample(prompt=prompt, num_samples=1, sampling_params=params)
-
-    def close() -> None:
-        service.close("success").result()
-
-    return Sampler(renderer=renderer, sample=sample, close=close, text_of=renderers.get_text_content)

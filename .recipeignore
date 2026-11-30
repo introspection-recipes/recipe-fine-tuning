@@ -1,7 +1,9 @@
 evals/
 fakes/
 eval-runs/
-training/router_training/
+training/lib/
+training/sft-cookbook/
+training/sft-sdk/
 training/pyproject.toml
 training/uv.lock
 training/out/

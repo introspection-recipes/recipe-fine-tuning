@@ -4,7 +4,7 @@ Turns a {"messages": [...]} file into fake export spans (in the GenAI span shape
 corrupts some replies, labels them the way label.py would, builds the dataset and checks that every
 example comes back with its original answer.
 
-  uv run python -m router_training.selftest --data train.jsonl
+  uv run python -m lib.selftest --data train.jsonl
 """
 
 import argparse
