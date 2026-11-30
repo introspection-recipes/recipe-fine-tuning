@@ -82,8 +82,8 @@ endpoint row has one kind, so a provider used for both is one credential referen
 | `kind: llm` | `api.fireworks.ai` | agents chatting with a base or trained model | the runtime's egress |
 
 Each surface sees only its own kind. A project can train on Fireworks without its agents being
-allowed to call Fireworks, and the reverse. Tinker needs only the `training` row: it has no chat
-API.
+allowed to call Fireworks, and the reverse. Tinker takes both rows too: its OpenAI-compatible API serves a trained `tinker://` checkpoint, on
+its own host.
 
 ### 2. Training spec: versioned with the Recipe
 
@@ -283,7 +283,7 @@ What exists, what was checked, and what is missing:
 | A model id Pi's catalog does not list (`muse-glimmer-30b`, any trained model) | **missing.** `buildModel` throws `Unknown Pi model`. Resolve an unlisted `fireworks/accounts/<a>/models/<m>` by cloning Fireworks' `openai-completions` template, with context length and price from the trained-model record |
 | The model can serve | **a provider step.** A Fireworks LoRA add-on needs a deployment, or serverless Specialized Model Inference where its base supports it. Glimmer 30B has `supportsServerless: false`, so a trained Glimmer adapter is `READY` but answers 404 until deployed |
 | Managed (gateway) mode | **missing.** `llm-proxy` has no Fireworks backend and `MANAGED_LLM_PROVIDERS` no `FIREWORKS_API_KEY`. BYOK needs neither |
-| Tinker | a `tinker://` sampler path is sampled through Tinker's SDK, not a chat API. Serving a Tinker model to an agent needs its weights exported (`save_weights_external`) and hosted elsewhere |
+| Tinker | **serves without a deployment.** Tinker's OpenAI-compatible API takes a `tinker://` sampler path as the model name (`https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1`; production needs waitlist access). **Checked:** a trained Inkling 2 Mini checkpoint answered a held-out prompt with the right routing object. An agent would reach it as an OpenAI-compatible `llm` endpoint for that host |
 
 ## Correlation: one id, both directions
 

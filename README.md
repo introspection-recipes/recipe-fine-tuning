@@ -117,3 +117,85 @@ uv run --extra tinker python -m router_training.sample --model inkling-2-mini --
 Base models that reason before answering need room: pass `--max-tokens 2048` when sampling one.
 Glimmer LoRA SFT on Fireworks is free only for jobs started before 2026-12-01 00:00 Pacific time;
 the Inkling 2 Mini free variant is rate limited and capped at 64K context.
+
+## 5. Prompt the trained model
+
+Every model, base or trained, is prompted the way it was trained: the agent's system prompt from
+`agents/agent.yaml`, then the prompt to classify, at temperature 0. The reply is the routing
+object. Run these from `training/`:
+
+```bash
+SYSTEM=$(uv run python -c "from router_training.config import ROOT, load_config, system_prompt; print(system_prompt(load_config(ROOT / 'training/prompt-router.yaml')))")
+PROMPT="Write a Java method that checks whether a year is a leap year."
+```
+
+### Tinker: serverless, no deployment
+
+Tinker serves a trained checkpoint through its OpenAI-compatible API: the `tinker://` path that
+`train launch` printed is the model name.
+
+```bash
+curl https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1/chat/completions \
+  -H "Authorization: Bearer $TINKER_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d "$(jq -n --arg model "tinker://<run>/sampler_weights/final" --arg system "$SYSTEM" --arg prompt "$PROMPT" '{
+        model: $model,
+        messages: [{role: "system", content: $system}, {role: "user", content: $prompt}],
+        temperature: 0, max_completion_tokens: 512, reasoning_effort: 0}')"
+```
+
+The same from Python, with the OpenAI SDK (`export SYSTEM PROMPT` first):
+
+```python
+import os
+from openai import OpenAI
+
+system, prompt = os.environ["SYSTEM"], os.environ["PROMPT"]
+client = OpenAI(
+    base_url="https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1",
+    api_key=os.environ["TINKER_API_KEY"],
+)
+reply = client.chat.completions.create(
+    model="tinker://<run>/sampler_weights/final",
+    messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+    temperature=0,
+    max_completion_tokens=512,
+    extra_body={"reasoning_effort": 0},
+)
+print(reply.choices[0].message.content)   # {"complexity": 2, "math": false, "code": true, ...}
+```
+
+- The base model is the profile's `base_model` in place of the `tinker://` path. Base Inkling
+  reasons before it answers, so give it more `max_completion_tokens`.
+- This is Tinker's testing endpoint. The production endpoint,
+  `https://inference.thinkingmachines.dev/prod/oai/api/v1`, needs access from Tinker's waitlist,
+  and takes the model as `<inference model id>;<tinker:// path>`.
+- Use `max_completion_tokens`, and put `reasoning_effort` at the top level of a raw request
+  (`extra_body` is the SDK's way to send it). `response_format` is ignored: the JSON shape comes
+  from training.
+
+### Fireworks: a trained adapter serves once it is loaded
+
+A trained Fireworks adapter answers through the same OpenAI-compatible API, with its model name,
+`accounts/<account>/models/<model_prefix>-<training id>`, once something serves it. Until then
+the call returns `404 Model not found, inaccessible, and/or not deployed`.
+
+| Profile | How the trained adapter serves |
+| --- | --- |
+| `glm-5p3-flash` | Serverless, per token, once Fireworks enables serverless LoRA (Specialized Model Inference) for the account: ask your account team or support@fireworks.ai. Then load it, at no charge: `POST /v1/accounts/<account>/deployedModels` with `{"model": "accounts/<account>/models/<adapter>", "serverless": true}` |
+| `muse-glimmer-30b` | Only from an on-demand deployment, billed per GPU-second while it runs. Glimmer has no serverless inference, base or LoRA |
+
+```bash
+curl https://api.fireworks.ai/inference/v1/chat/completions \
+  -H "Authorization: Bearer $FIREWORKS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d "$(jq -n --arg model "accounts/<account>/models/router-glm53-<training id>" --arg system "$SYSTEM" --arg prompt "$PROMPT" '{
+        model: $model,
+        messages: [{role: "system", content: $system}, {role: "user", content: $prompt}],
+        temperature: 0, reasoning_effort: "low"}')"
+```
+
+- The base GLM model, `accounts/fireworks/models/glm-5p3-flash`, answers this call today with no
+  loading. It reasons, so keep `reasoning_effort: "low"`, or replies can come back empty.
+- With nothing serving the adapter, `router_training.sample --trained <adapter>` still scores it
+  in batch: it loads the adapter into a Serverless Training API session, billed per token.
