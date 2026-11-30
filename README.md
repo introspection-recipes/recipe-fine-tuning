@@ -25,12 +25,87 @@ The same prompt-router agent and training package, with a different default mode
 - **TML**: [recipe-tml-classification](https://github.com/introspection-org/recipe-tml-classification), Inkling 2 Mini on Tinker (Thinking Machines)
 - **Fireworks** (this one): [recipe-fireworks-classification](https://github.com/introspection-org/recipe-fireworks-classification), GLM 5.3 Flash on Fireworks
 
+## Quick start: from a dataset to a trained model
+
+The whole path from the CLI in a new project, then the same from the console. It needs
+`introspection` 0.106 or later (`conversations import`, `tasks create --label` and `--training`,
+and training endpoints), [uv](https://docs.astral.sh/uv/), and a Fireworks key as
+`FIREWORKS_API_KEY`.
+
+**Publish the Recipe as a Runtime** in the project you log in to:
+
+```bash
+introspection login
+introspection runtimes create --yes                   # prompt-router, from this checkout
+```
+
+**Give the project the Fireworks key and a training endpoint.** The key is stored write-only and
+the endpoint names it; the agent and its training both use it.
+
+```bash
+introspection bindings credentials create --name FIREWORKS_API_KEY --from-env FIREWORKS_API_KEY
+introspection bindings endpoints create --kind training --name fireworks --provider fireworks --credential FIREWORKS_API_KEY
+```
+
+**Import the labelled dataset.** `collect.seed` downloads Fireworks' 600-row prompt-router
+dataset and labels each answer as a person checking it would: `router-correct` and its field
+labels (`complexity-3`, `needs-math`, `route-big`, ...). The import loads each row as a
+conversation on the Runtime with those labels, and `--label router-seed` marks the whole import.
+
+```bash
+cd training
+uv run python -m collect.seed                         # writes ../train.labelled.jsonl
+introspection conversations import ../train.labelled.jsonl -r prompt-router -e staging --label router-seed --wait
+```
+
+The task's result counts the conversations and labels it wrote and names any line it refused.
+Each label is now a dataset on the console's Datasets page; `router-seed` holds the 600.
+
+**Train on a label.** A training task given `--label` trains on that label's rows. From this
+checkout it takes the base model from the spec (GLM 5.3 Flash) and the project's
+one training endpoint. Opening the task shows the run's page, where the train and test loss draw
+as it goes:
+
+```bash
+introspection tasks create --kind training -r prompt-router -e staging --label router-seed   # prints the task
+introspection open --task <training id> --wait
+```
+
+The run saves the label's rows as its dataset file (Export on its page), holds 10% out for a test
+loss every 5 steps and after the last, and trains on Fireworks, billed per token at its rates.
+`--wait` returns when the run ends, or when Return to agent is clicked on the page, and prints
+the run's result.
+
+**Chat with the trained model.** A task on the Runtime with `--training` runs the trained model
+in place of the agent's own; open its live chat and keep talking:
+
+```bash
+introspection tasks create -r prompt-router -e staging --training <training id> \
+  --prompt "Write a Java method that checks whether a year is a leap year."
+introspection open --task <task id>
+```
+
+It answers with the routing object. Fireworks serves a trained GLM adapter only once it enables
+serverless LoRA for the account ([Prompt the trained model](#5-prompt-the-trained-model)); until
+then the spec's fallback answers, the base GLM 5.3 Flash, so the chat runs either way.
+
+**The same from the console.** Publish the Runtime and add a Fireworks training endpoint under the
+project's Bindings. The import runs from the CLI. Then open the `router-seed` dataset, press
+**Train**, and pick the Fireworks endpoint and GLM 5.3 Flash. The training's page follows the loss
+and test loss live, links to the run on Fireworks, exports the dataset it trained on, and opens a
+chat with the trained model.
+
+The sections below take each part further: the agent itself, its evaluation, labelling its own
+replies, and training locally.
+
 ## 1. Run the agent
+
+Locally, then on the Runtime the [quick start](#quick-start-from-a-dataset-to-a-trained-model)
+published:
 
 ```bash
 introspection check
 introspection local -p "Prove that sqrt(2) is irrational"
-introspection runtimes create                  # reads .introspection/prompt-router.yaml
 introspection tasks create -r prompt-router -e staging --prompt "Write a haiku about autumn"
 ```
 
@@ -75,18 +150,15 @@ introspection eval run -p evals/vitest
 Each held-out prompt scores six dimensions: a valid object, then each of the five fields. A case
 passes only when all six score 1. The build never trains on these prompts.
 
-## 3. Collect and annotate
+## 3. Label the agent's own replies
 
-The prompts come from Fireworks' prompt-router onboarding dataset: 600 `{"messages": [...]}`
-rows, each the router's system prompt, a user prompt and the JSON answer. Download it to the
-repository root as `train.jsonl` (git ignores it):
-
-```bash
-curl -sSL -o train.jsonl https://storage.googleapis.com/fireworks-onboarding-datasets/v1/prompt-router/train.jsonl
-```
+The quick start imports a dataset whose answers are already right. Real traffic is the agent's
+own replies, which a person checks. `collect` does that for the same prompts: it sends each to
+the agent and labels its reply against the dataset's answer.
 
 ```bash
 cd training
+curl -sSL -o ../train.jsonl https://storage.googleapis.com/fireworks-onboarding-datasets/v1/prompt-router/train.jsonl   # once
 uv run python -m collect.send --data ../train.jsonl -r prompt-router -e staging --limit 50
 uv run python -m collect.label --create-tags        # once per project
 uv run python -m collect.label out/batches/<batch>.jsonl
@@ -97,8 +169,11 @@ uv run python -m collect.label out/batches/<batch>.jsonl
 - **label** annotates each reply's chat span through `introspection annotations create`. It adds
   a verdict (`router-correct`, `router-wrong` or `router-needs-review`) and the field labels of
   the right answer (`complexity-1`…`5`, `needs-math`, `needs-code`, `needs-reasoning`,
-  `route-small`, `route-big`). Every label is a dataset on the console's Datasets page. A person
-  corrects a reply by changing its field labels and adding `router-corrected`.
+  `route-small`, `route-big`). A person corrects a reply by changing its field labels and adding
+  `router-corrected`.
+
+These labels are the same datasets the import writes, so a training on `--label router-correct`
+trains on the imported rows and the checked replies together.
 
 ## 4. Train
 
@@ -108,22 +183,14 @@ and provider, and the hyperparameters. The router's own logic, the label-to-fiel
 derived `route`, is Recipe code: `training/router_target.py`, which the spec names as its
 `target.script`. Those two files are all the training the Recipe ships.
 
-Train it on the platform, which builds the examples from the spec's labels, trains on the
-project's `training` endpoint, tracks a test loss and scores base against tuned on the holdout:
+On the platform, a training task trains on any label, or several:
 
 ```bash
-introspection tasks create --kind training -r prompt-router
+introspection tasks create --kind training -r prompt-router -e staging --label router-correct --label router-corrected
+introspection tasks create --kind training -r prompt-router -e staging --label router-seed --base-model accounts/fireworks/models/muse-glimmer-30b --max-steps 40
 ```
 
-That needs annotated spans (§3). To train on the dataset itself instead, attach its rows to the
-task: the platform trains on them as they are, with the same split and test loss. Name the
-project's training endpoint and the base model, since the spec doesn't supply them yet:
-
-```bash
-curl -sSL -o train.jsonl https://storage.googleapis.com/fireworks-onboarding-datasets/v1/prompt-router/train.jsonl
-introspection tasks create --kind training -r prompt-router --prompt @train.jsonl \
-  --metadata '{"training": {"provider_endpoint_id": "<training endpoint id>", "base_model": "accounts/fireworks/models/glm-5p3-flash", "max_steps": 20}}'
-```
+The platform doesn't read the spec yet: the CLI takes the base model and step count from it, and the run's other settings are the platform's defaults.
 
 Or locally, with `training/train.py`, which makes the same introspection-transform calls the
 platform's `training-run` does. Its examples come from a conversations export with annotations
