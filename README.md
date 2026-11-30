@@ -18,6 +18,13 @@ docs/TRAINING_FORMAT.md      the one dataset format the export produces and both
 
 `evals/` and `training/` are left out of the deployed Recipe by `.recipeignore`.
 
+## Recipes
+
+The same prompt-router agent and training package, with a different default model profile:
+
+- **TML**: [recipe-tml-classification](https://github.com/introspection-org/recipe-tml-classification), Inkling 2 Mini on Tinker (Thinking Machines)
+- **Fireworks** (this one): [recipe-fireworks-classification](https://github.com/introspection-org/recipe-fireworks-classification), Muse Glimmer 30B on Fireworks
+
 ## 1. Run the agent
 
 ```bash
@@ -26,6 +33,37 @@ introspection local -p "Prove that sqrt(2) is irrational"
 introspection runtimes create                  # reads .introspection/prompt-router.yaml
 introspection tasks create -r prompt-router -e staging --prompt "Write a haiku about autumn"
 ```
+
+### Chat with it
+
+These prompts check the agent itself: chat with `prompt-router` in the console, or send each with
+`introspection tasks create -r prompt-router -e staging --prompt "..."`. Each should come back as
+exactly one JSON object, with no prose and no code fence.
+
+```
+Prove that the square root of 2 is irrational.
+```
+
+`{"complexity": 4, "math": true, "code": false, "reasoning": true, "route": "big model"}`
+
+```
+Write a haiku about autumn leaves.
+```
+
+`{"complexity": 1, "math": false, "code": false, "reasoning": false, "route": "small model"}`
+
+```
+Fix this Python: def add(a, b) return a + b
+```
+
+`{"complexity": 2, "math": false, "code": true, "reasoning": false, "route": "big model"}`
+
+The objects above are examples, and the exact field values can differ. What must hold is the
+route: big for the proof (it needs math), small for the haiku, big for the fix (it needs code).
+The route follows the reply's own fields, which is also what `judges/routing-answer.yaml` checks:
+`"small model"` only when `complexity` is 1 or 2 and both `math` and `code` are false, otherwise
+`"big model"`. On the last prompt, check the route. A base model has answered it with
+`"code": true` and `"route": "small model"`, which breaks that rule; the route should be big.
 
 ## 2. Evaluate it
 
