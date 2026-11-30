@@ -124,16 +124,16 @@ introspection-transform trainer and sampler the platform does:
 
 ```bash
 cd training
-export FIREWORKS_API_KEY=...        # or TINKER_API_KEY for a Tinker base model
+export FIREWORKS_API_KEY=...
 uv run --extra sdk python train.py                     # free: renders and checks every row
 uv run --extra sdk python train.py --launch            # trains, then scores base vs tuned on the holdout
-uv run --extra sdk python train.py --launch --base-model thinkingmachines/Inkling-2-Mini:peft:65536:free
+uv run --extra sdk python train.py --launch --base-model accounts/fireworks/models/glm-5p3-flash
 ```
 
-`--base-model` (and `--tokenizer`, for a base model `train.py` does not know) override the spec,
-as a training task's `metadata.training` does; the provider follows from the base model. A
-Fireworks run is promoted to `accounts/<account>/models/prompt-router-<training id>`; a Tinker
-run ends at a `tinker://…/sampler_weights/final` path. `training/out/runs/<training id>.json`
+`--base-model` (a Fireworks base model `train.py` knows the tokenizer of) and `--tokenizer` (its
+Hugging Face repo, for any other) override the spec, as a training task's `metadata.training`
+does. The run is promoted to `accounts/<account>/models/prompt-router-<training id>`.
+`training/out/runs/<training id>.json`
 records the run and its scores.
 
 ## 5. Prompt the trained model
@@ -147,52 +147,7 @@ SYSTEM=$(uv run python -c "from lib.config import ROOT, load_config, system_prom
 PROMPT="Write a Java method that checks whether a year is a leap year."
 ```
 
-### Tinker: serverless, no deployment
-
-Tinker serves a trained checkpoint through its OpenAI-compatible API: the `tinker://` path that
-`train launch` printed is the model name.
-
-```bash
-curl https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1/chat/completions \
-  -H "Authorization: Bearer $TINKER_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d "$(jq -n --arg model "tinker://<run>/sampler_weights/final" --arg system "$SYSTEM" --arg prompt "$PROMPT" '{
-        model: $model,
-        messages: [{role: "system", content: $system}, {role: "user", content: $prompt}],
-        temperature: 0, max_completion_tokens: 512, reasoning_effort: 0}')"
-```
-
-The same from Python, with the OpenAI SDK (`export SYSTEM PROMPT` first):
-
-```python
-import os
-from openai import OpenAI
-
-system, prompt = os.environ["SYSTEM"], os.environ["PROMPT"]
-client = OpenAI(
-    base_url="https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1",
-    api_key=os.environ["TINKER_API_KEY"],
-)
-reply = client.chat.completions.create(
-    model="tinker://<run>/sampler_weights/final",
-    messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-    temperature=0,
-    max_completion_tokens=512,
-    extra_body={"reasoning_effort": 0},
-)
-print(reply.choices[0].message.content)   # {"complexity": 2, "math": false, "code": true, ...}
-```
-
-- The base model is the spec's `train.base_model` in place of the `tinker://` path. Base Inkling
-  reasons before it answers, so give it more `max_completion_tokens`.
-- This is Tinker's testing endpoint. The production endpoint,
-  `https://inference.thinkingmachines.dev/prod/oai/api/v1`, needs access from Tinker's waitlist,
-  and takes the model as `<inference model id>;<tinker:// path>`.
-- Use `max_completion_tokens`, and put `reasoning_effort` at the top level of a raw request
-  (`extra_body` is the SDK's way to send it). `response_format` is ignored: the JSON shape comes
-  from training.
-
-### Fireworks: a trained adapter serves once it is loaded
+### A trained adapter serves once it is loaded
 
 A trained Fireworks adapter answers through the same OpenAI-compatible API, with its model name,
 `accounts/<account>/models/prompt-router-<training id>`, once something serves it. Until then
