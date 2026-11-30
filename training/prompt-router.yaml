@@ -23,7 +23,8 @@ train:
   learning_rate: 1.0e-4
   max_seq_len: 2048
   seed: 0
-  validation_fraction: 0.1
+  validation_fraction: 0.1      # held out of training for the test loss
+  eval_every: 5                 # steps between test-loss passes; one also follows the last step
 
 evaluate:
   max_tokens: 256
