@@ -69,9 +69,9 @@ one LLM key. Opening the task shows the run's page, where the train and test los
 as it goes:
 
 ```bash
-introspection tasks create --kind training -r prompt-router -e staging \
-  --label router-seed --max-steps 10                  # prints the task
-introspection open --task <training id> --wait
+TRAINING=$(introspection tasks create --kind training -r prompt-router -e staging \
+  --label router-seed --max-steps 10 --query task.id -o table)
+introspection open --task $TRAINING --wait
 ```
 
 `--max-steps 10` keeps the first run to a few minutes; leave it off for the spec's full run. The
@@ -84,9 +84,9 @@ the run's result.
 in place of the agent's own; open its live chat and keep talking:
 
 ```bash
-introspection tasks create -r prompt-router -e staging --training <training id> \
-  --prompt "Write a Java method that checks whether a year is a leap year."
-introspection open --task <task id>
+CHAT=$(introspection tasks create -r prompt-router -e staging --training $TRAINING \
+  --prompt "Write a Java method that checks whether a year is a leap year." --query task.id -o table)
+introspection open --task $CHAT
 ```
 
 It answers with the routing object. Fireworks serves a trained GLM adapter only once it enables
