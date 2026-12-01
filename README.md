@@ -71,11 +71,12 @@ as it goes:
 
 ```bash
 TRAINING=$(introspection tasks create --kind training -r prompt-router -e staging \
-  --label router-seed --max-steps 10 --query task.id -o table)
+  --label router-seed --max-steps 5 --query task.id -o table)
 introspection open --task $TRAINING --wait
 ```
 
-`--max-steps 10` keeps the first run to a few minutes; leave it off for the spec's full run. The
+`--max-steps 5` keeps the first run to a few minutes (Fireworks' trainer takes a minute or so to warm
+up); leave it off for the spec's full run. The
 run saves the label's rows as its dataset file (Export on its page), holds 10% out for a test
 loss every 5 steps and after the last, and trains on Fireworks, billed per token at its rates.
 `--wait` returns when the run ends, or when Return to agent is clicked on the page, and prints
