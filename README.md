@@ -28,7 +28,7 @@ The same prompt-router agent and training package, with a different default mode
 ## Quick start: from a dataset to a trained model
 
 The whole path from the CLI in a new project, then the same from the console. It needs
-`introspection` 0.106 or later (`conversations import`, `tasks create --label` and `--training`,
+`introspection` 0.107 or later (`conversations import`, `tasks create --label` and `--training`,
 and `endpoints create --provider`), [uv](https://docs.astral.sh/uv/), and a Fireworks key as
 `FIREWORKS_API_KEY`.
 
