@@ -48,15 +48,16 @@ introspection bindings endpoints create --kind llm --name fireworks \
   --provider fireworks --credential FIREWORKS_API_KEY
 ```
 
-**Import the labelled dataset.** `collect.seed` downloads Fireworks' 600-row prompt-router
-dataset and labels each answer as a person checking it would: `router-correct` and its field
-labels (`complexity-3`, `needs-math`, `route-big`, ...). The import loads each row as a
-conversation on the Runtime with those labels, and `--label router-seed` marks the whole import.
+**Import the labelled dataset.** Download Fireworks' 600-row prompt-router dataset, replacing
+any earlier copy. `collect.seed` labels each answer as a person checking it would:
+`router-correct` and its field labels (`complexity-3`, `needs-math`, `route-big`, ...). The
+import loads each row as a conversation on the Runtime with those labels, and
+`--label router-seed` marks the whole import. Every step runs from the repository's root.
 
 ```bash
-cd training
-uv run python -m collect.seed                         # writes ../train.labelled.jsonl
-introspection conversations import ../train.labelled.jsonl \
+curl -sSL -o train.jsonl https://storage.googleapis.com/fireworks-onboarding-datasets/v1/prompt-router/train.jsonl
+uv run --directory training python -m collect.seed    # writes train.labelled.jsonl
+introspection conversations import train.labelled.jsonl \
   -r prompt-router -e staging --label router-seed --wait
 ```
 
