@@ -1,10 +1,12 @@
 # Fine-tune a model on your agent's conversations
 
-A sample Recipe for training on Introspection: the least a Recipe needs to fine-tune the model its
-agent runs, and the one the Operator's training phase works from. The agent is a toy prompt router.
-It reads one prompt and answers with one JSON object saying whether a small or a big model should
-serve it. Its conversations, labelled, become the dataset; a training tunes the agent's own model on
-your provider account; the tuned model answers in its place.
+A sample Recipe whose labelled conversations fine-tune the model its agent runs, on Fireworks,
+Tinker or Baseten.
+
+It holds the least a Recipe needs to train, and is the one the Operator's training phase works
+from. The agent is a toy prompt router: it reads one prompt and answers with one JSON object saying
+whether a small or a big model should serve it. Its conversations, labelled, become the dataset; a
+training tunes the agent's own model on your provider account; the tuned model answers in its place.
 
 ```
 agents/agent.yaml            the agent: no tools; its ai.model is the model training tunes

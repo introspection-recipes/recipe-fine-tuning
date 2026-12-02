@@ -22,8 +22,6 @@ import sys
 import urllib.request
 from pathlib import Path
 
-
-
 # The object the model answers with, in the order it writes the keys.
 SCHEMA = {
     "complexity": {"type": "integer", "values": [1, 2, 3, 4, 5]},
@@ -144,7 +142,9 @@ def label_row(row: dict) -> dict | None:
 
 
 def seed() -> None:
-    parser = argparse.ArgumentParser(description="Label the prompt-router dataset for `introspection conversations import`.")
+    parser = argparse.ArgumentParser(
+        description="Label the prompt-router dataset for `introspection conversations import`."
+    )
     parser.add_argument("--data", type=Path, default=ROOT / "train.jsonl", help="The dataset; downloaded when missing")
     parser.add_argument("--out", type=Path, default=ROOT / "train.labelled.jsonl", help="The file to import")
     args = parser.parse_args()
