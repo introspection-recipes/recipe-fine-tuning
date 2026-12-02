@@ -1,4 +1,4 @@
-# recipe-fireworks-classification
+# Fine-tune classification with Fireworks
 
 A toy prompt-routing classifier, built as an Introspection Recipe, whose conversations become a
 fine-tuning dataset. The agent reads one prompt and answers with one JSON object saying whether a
