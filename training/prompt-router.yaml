@@ -1,6 +1,7 @@
-# The prompt router's training spec (docs/TRAINING.md §2): which labelled conversations become
-# examples, how a target is built, and what is trained. The platform's `training-run` reads it;
-# train.py runs the same thing locally.
+# The prompt router's training spec: which labelled conversations become examples, how a target
+# is built from their labels, and what is trained. A training task reads `train.provider`,
+# `train.base_model` and `train.max_steps`, when set, from it today; the rest is where the platform is
+# going (see the README's "What the platform reads").
 
 agent: agent                    # the agent it trains; its system prompt is what the examples carry
 
@@ -11,8 +12,9 @@ select:
 
 # Labels become the routing object in Recipe code: the label-to-field mapping and the derived route.
 target:
-  script: training/router_target.py
+  script: training/router.py
 
+# The provider and base model match the agent's `ai.model`: switch both together (README).
 train:
   method: sft
   provider: fireworks

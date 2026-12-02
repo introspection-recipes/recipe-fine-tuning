@@ -1,8 +1,14 @@
-"""The prompt router's training target: labels on a reply's span, turned into the reply to train on.
+"""The prompt router's training code: the reply to train on, built from a span's labels, and the
+dataset's import file.
 
-`training/prompt-router.yaml` names this file as its `target.script` (docs/TRAINING.md §2). The
-training sandbox calls `target(labels, reply)` for each selected span; the local data tools in
-`training/lib/` use the same definitions. It needs only the standard library.
+`training/prompt-router.yaml` names this file as its `target.script`: the training calls
+`target(labels, reply)` for each selected span. Run as a script, it downloads Fireworks'
+prompt-router dataset and labels each answer as a person checking it would (`router-correct`
+and the field labels that spell it out), for `introspection conversations import`. It needs
+only the standard library. From the repository's root:
+
+  python3 training/router.py                                  # train.jsonl -> train.labelled.jsonl
+  python3 training/router.py --data train.jsonl --out train.labelled.jsonl
 
 A reviewer labels a span with a verdict and, when the reply is wrong, the field labels of the right
 answer (`complexity-3`, `needs-code`, ...). The target is the routing object those labels spell
@@ -10,7 +16,13 @@ out, or the reply itself when it is marked correct, with `route` made consistent
 fields.
 """
 
+import argparse
 import json
+import sys
+import urllib.request
+from pathlib import Path
+
+
 
 # The object the model answers with, in the order it writes the keys.
 SCHEMA = {
@@ -113,3 +125,39 @@ def target(labels: set[str], reply: str | None) -> dict | None:
     if parse_reply(reply) != value and reply is not None:
         result["rejected"] = reply
     return result
+
+
+# The dataset's import file.
+
+DATASET_URL = "https://storage.googleapis.com/fireworks-onboarding-datasets/v1/prompt-router/train.jsonl"
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def label_row(row: dict) -> dict | None:
+    """The row with its answer's labels, or None when its answer is not one valid routing object."""
+    messages = row.get("messages") or []
+    answer = parse_reply(messages[-1].get("content") if messages else None)
+    if answer is None:
+        return None
+    labels = [VERDICTS["correct"], *field_labels(answer)]
+    return {**row, "metadata": {**(row.get("metadata") or {}), "labels": labels}}
+
+
+def seed() -> None:
+    parser = argparse.ArgumentParser(description="Label the prompt-router dataset for `introspection conversations import`.")
+    parser.add_argument("--data", type=Path, default=ROOT / "train.jsonl", help="The dataset; downloaded when missing")
+    parser.add_argument("--out", type=Path, default=ROOT / "train.labelled.jsonl", help="The file to import")
+    args = parser.parse_args()
+
+    if not args.data.exists():
+        print(f"downloading {DATASET_URL} to {args.data}", file=sys.stderr)
+        urllib.request.urlretrieve(DATASET_URL, args.data)
+    rows = [json.loads(line) for line in args.data.read_text().splitlines() if line.strip()]
+    labelled = [label_row(row) for row in rows]
+    kept = [row for row in labelled if row is not None]
+    args.out.write_text("".join(json.dumps(row) + "\n" for row in kept))
+    print(f"{len(kept)} rows labelled to {args.out}; {len(rows) - len(kept)} without a valid answer left out")
+
+
+if __name__ == "__main__":
+    seed()

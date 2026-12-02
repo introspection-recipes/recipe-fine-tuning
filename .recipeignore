@@ -1,9 +1,7 @@
+# Evals and their runs: read from the repository, never deployed.
 evals/
 fakes/
 eval-runs/
-training/collect/
-training/train.py
-training/pyproject.toml
-training/uv.lock
-training/out/
-training/.venv/
+# The training spec, its target script and the dataset tooling: read from the repository, not the
+# deployed version.
+training/
