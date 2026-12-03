@@ -6,7 +6,8 @@
 agent: agent                    # the agent it trains; its system prompt is what the examples carry
 
 select:
-  include: [router-correct, router-wrong, router-corrected]   # datasets (annotation labels) to train on
+  include: [router-correct, router-wrong, router-corrected]   # datasets (annotation labels) to train on: the import's
+                                                              # router-correct, and a reviewer's verdicts from the queue
   exclude: [router-needs-review]
   holdout: evals/vitest/route-held-out.eval.jsonl              # never trained on; scored base vs tuned
 

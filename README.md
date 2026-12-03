@@ -57,28 +57,31 @@ with `introspection operator training` in a checkout of this repository, ask it:
 ```text
 Read this Recipe's README and follow its "Quick start from the terminal" to fine-tune the agent
 on Fireworks. If the project already has the router-seed label, train on that instead of
-importing again. Check a sample of the data with me, run a 5-step trial training and follow its
-loss, and ask me before running the full training or deploying anything.
+importing again. Check a sample of the data with me, run a 5-step trial training and report its
+loss step by step, and ask me before running the full training or deploying anything.
 ```
 
 Swap "Fireworks" for Tinker or Baseten after changing the model ([Choose a provider](#choose-a-provider)).
 It works through its training phase's steps with you:
 
-1. **Connect** the provider: checks the project holds its key, or sends you to add one.
-2. **Dataset**: finds the labels holding examples, or imports a file (`training/router.py` makes one
-   from Fireworks' prompt-router dataset), and keeps held-out cases apart.
-3. **Spec**: checks `training/prompt-router.yaml` against the labels and the agent's model, and
-   pushes it.
-4. **Run**: a short trial run, then the full run, following the loss.
-5. **Serve**: makes the tuned model answer, lets you chat with it, and compares it with the base
-   model on the held-out cases.
+1. **Connect**: asks which provider, then which of its models to tune (from `introspection models
+   list --type training`), and checks the project holds the provider's key, or sends you to add one.
+2. **Prepare**: finds the labels holding examples, or imports a file (`training/router.py` makes one
+   from Fireworks' prompt-router dataset), and checks no held-out case is among them.
+3. **Spec**: checks `training/prompt-router.yaml` against the labels and the agent's model. A trial
+   on another label or model needs no change to it: the run takes them as flags.
+4. **Run**: a short trial, then the full run. It opens the run's page and reports each step's loss
+   as it lands.
+5. **Serve**: shows the hardware and its hourly price, and asks about a budget, before deploying the
+   tuned model; then lets you chat with it, and compares it with the base model on the held-out
+   cases.
 
 For a Recipe of your own, the Operator writes the spec (and a target script, when the labels build
 the reply) in the same shape as the files here.
 
 ## Quick start from the terminal
 
-It needs `introspection` 0.107 or later and a key for the provider (Fireworks below).
+It needs `introspection` 0.108 or later and a key for the provider (Fireworks below).
 
 **Publish the Recipe** in the project you log in to, and **give the project the key**. It's stored
 write-only, and one key trains and serves:
@@ -92,7 +95,8 @@ introspection bindings endpoints create --kind llm --name fireworks \
 ```
 
 **Import a labelled dataset.** `training/router.py` downloads Fireworks' 600-row prompt-router dataset and
-labels each answer as a person checking it would: `router-correct` and its field labels. The import
+labels each answer as a person checking it would: `router-correct` and its field labels. It leaves
+out the held-out cases' prompts, so the comparison scores prompts the training never saw. The import
 loads each row as a conversation with those labels; `--label router-seed` marks the whole import.
 
 ```bash
@@ -101,21 +105,25 @@ introspection conversations import train.labelled.jsonl \
   -r prompt-router -e staging --label router-seed --wait
 ```
 
-**Train on the label**, a few steps first. The task takes the base model from the spec and the
+**Train on the label**, a few steps first. The training takes the base model from the spec and the
 project's key, and its page draws the train and test loss as it goes:
 
 ```bash
-TRAINING=$(introspection tasks create --kind training -r prompt-router -e staging \
+TRAINING=$(introspection training start -r prompt-router -e staging \
   --label router-seed --max-steps 5 --query task.id -o table)
-introspection open --task $TRAINING --wait
+introspection open --training $TRAINING
+introspection training logs $TRAINING -f               # each step's loss, until it ends
 ```
+
+Without `--max-steps` it trains for the spec's steps, or one pass over the examples.
 
 **Serve and chat with it.** On Fireworks or Baseten, turn on the training page's switch to deploy
 the tuned model (its dialog shows the hourly price); on Tinker it answers at once. Then run the
 agent on it:
 
 ```bash
-introspection tasks create -r prompt-router -e staging --training $TRAINING \
+introspection training serve $TRAINING --hardware <hardware>   # or the training page's switch
+introspection tasks create -r prompt-router -e staging --model $TRAINING \
   --prompt "Write a Java method that checks whether a year is a leap year."
 ```
 
@@ -126,7 +134,7 @@ shows what the provider billed for training and serving under **Spend**.
 
 | Spec key | Read |
 | --- | --- |
-| `train.provider`, `train.base_model`, `train.max_steps` | Yes, by `tasks create --kind training` |
+| `train.provider`, `train.base_model`, `train.max_steps` | Yes, by `introspection training start` |
 | `select.include` / `exclude` | Not yet: pass the labels with `--label` |
 | `select.holdout` | Not yet: the run holds out `validation_fraction` of its rows for the test loss |
 | `target.script` | Not yet: the run trains on the labelled replies as written |

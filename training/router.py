@@ -4,8 +4,9 @@ dataset's import file.
 `training/prompt-router.yaml` names this file as its `target.script`: the training calls
 `target(labels, reply)` for each selected span. Run as a script, it downloads Fireworks'
 prompt-router dataset and labels each answer as a person checking it would (`router-correct`
-and the field labels that spell it out), for `introspection conversations import`. It needs
-only the standard library. From the repository's root:
+and the field labels that spell it out), for `introspection conversations import`. A row whose
+prompt is a held-out case (`evals/vitest/route-held-out.eval.jsonl`) is left out, so the training
+never sees what the comparison scores. It needs only the standard library. From the repository's root:
 
   python3 training/router.py                                  # train.jsonl -> train.labelled.jsonl
   python3 training/router.py --data train.jsonl --out train.labelled.jsonl
@@ -129,6 +130,23 @@ def target(labels: set[str], reply: str | None) -> dict | None:
 
 DATASET_URL = "https://storage.googleapis.com/fireworks-onboarding-datasets/v1/prompt-router/train.jsonl"
 ROOT = Path(__file__).resolve().parents[1]
+HOLDOUT = ROOT / "evals" / "vitest" / "route-held-out.eval.jsonl"
+
+
+def prompt_of(row: dict) -> str | None:
+    """The row's last user prompt, as a held-out case's `input.prompt` holds it."""
+    users = [m for m in row.get("messages") or [] if m.get("role") == "user"]
+    content = users[-1].get("content") if users else None
+    if isinstance(content, list):
+        content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
+    return content.strip() if isinstance(content, str) else None
+
+
+def held_out_prompts(path: Path = HOLDOUT) -> set[str]:
+    if not path.exists():
+        return set()
+    cases = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return {case["input"]["prompt"].strip() for case in cases if case.get("input", {}).get("prompt")}
 
 
 def label_row(row: dict) -> dict | None:
@@ -153,10 +171,15 @@ def seed() -> None:
         print(f"downloading {DATASET_URL} to {args.data}", file=sys.stderr)
         urllib.request.urlretrieve(DATASET_URL, args.data)
     rows = [json.loads(line) for line in args.data.read_text().splitlines() if line.strip()]
-    labelled = [label_row(row) for row in rows]
+    held_out = held_out_prompts()
+    training = [row for row in rows if prompt_of(row) not in held_out]
+    labelled = [label_row(row) for row in training]
     kept = [row for row in labelled if row is not None]
     args.out.write_text("".join(json.dumps(row) + "\n" for row in kept))
-    print(f"{len(kept)} rows labelled to {args.out}; {len(rows) - len(kept)} without a valid answer left out")
+    print(
+        f"{len(kept)} rows labelled to {args.out}; {len(rows) - len(training)} held-out prompts and "
+        f"{len(training) - len(kept)} without a valid answer left out"
+    )
 
 
 if __name__ == "__main__":
