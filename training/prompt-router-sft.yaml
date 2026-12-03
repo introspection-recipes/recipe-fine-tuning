@@ -1,5 +1,6 @@
-# The prompt router's training spec: which labelled conversations become examples, how a target
-# is built from their labels, and what is trained. A training task reads `train.provider`,
+# The prompt router's SFT spec: which labelled conversations become examples, how a target is
+# built from their labels, and what is trained. prompt-router-dpo.yaml trains the same agent on
+# preference pairs. A training task reads `train.provider`,
 # `train.base_model` and `train.max_steps`, when set, from it today; the rest is where the platform is
 # going (see the README's "What the platform reads").
 

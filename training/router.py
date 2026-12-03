@@ -1,8 +1,8 @@
 """The prompt router's training code: the reply to train on, built from a span's labels, and the
 dataset's import file.
 
-`training/prompt-router.yaml` names this file as its `target.script`: the training calls
-`target(labels, reply)` for each selected span. Run as a script, it downloads Fireworks'
+`training/prompt-router-sft.yaml` and `training/prompt-router-dpo.yaml` name this file as their
+`target.script`: the training calls `target(labels, reply)` for each selected span. Run as a script, it downloads Fireworks'
 prompt-router dataset and labels each answer as a person checking it would (`router-correct`
 and the field labels that spell it out), for `introspection conversations import`. A row whose
 prompt is a held-out case (`evals/vitest/route-held-out.eval.jsonl`) is left out, so the training
