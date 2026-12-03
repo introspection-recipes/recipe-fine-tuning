@@ -81,7 +81,7 @@ the reply) in the same shape as the files here.
 
 ## Quick start from the terminal
 
-It needs `introspection` 0.108 or later and a key for the provider (Fireworks below).
+It needs `introspection` 0.109 or later and a key for the provider (Fireworks below).
 
 **Publish the Recipe** in the project you log in to, and **give the project the key**. It's stored
 write-only, and one key trains and serves:
