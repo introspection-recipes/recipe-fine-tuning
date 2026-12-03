@@ -81,7 +81,7 @@ the reply) in the same shape as the files here.
 
 ## Quick start from the terminal
 
-It needs `introspection` 0.109 or later and a key for the provider (Fireworks below).
+It needs `introspection` 0.110 or later and a key for the provider (Fireworks below).
 
 **Publish the Recipe** in the project you log in to, and **give the project the key**. It's stored
 write-only, and one key trains and serves:
@@ -117,15 +117,23 @@ introspection training logs $TRAINING -f               # each step's loss, until
 
 Without `--max-steps` it trains for the spec's steps, or one pass over the examples.
 
-**Serve and chat with it.** On Fireworks or Baseten, turn on the training page's switch to deploy
-the tuned model (its dialog shows the hourly price); on Tinker it answers at once. Then run the
-agent on it:
+**Serve and chat with it.** On Tinker the tuned model answers at once. On Fireworks or Baseten it
+needs a dedicated deployment, billed per GPU-hour while a replica runs: list the hardware the
+provider matches to the tuned model, with its price, then deploy on one (or use the training page's
+switch, whose dialog lists the same). GLM 5.3 Flash deploys on 4x B300 on Fireworks, about $60 an
+hour.
 
 ```bash
-introspection training serve $TRAINING --hardware <hardware>   # or the training page's switch
+introspection training serve $TRAINING --list-hardware
+introspection training serve $TRAINING --hardware <shape or GPU type> --min-replicas 0 --max-replicas 1
 introspection tasks create -r prompt-router -e staging --model $TRAINING \
   --prompt "Write a Java method that checks whether a year is a leap year."
+introspection training serve $TRAINING --disable                 # stops billing; keeps it
 ```
+
+On a project you own, `--budget <usd> --budget-period day|week|month` with the deploy caps what the
+endpoint can spend; reaching it switches the endpoint off. The training page's Spend card sets the
+same.
 
 Until the tuned model answers, the base model does, so the chat runs either way. The run's page
 shows what the provider billed for training and serving under **Spend**.
