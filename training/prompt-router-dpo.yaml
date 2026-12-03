@@ -1,0 +1,33 @@
+# The prompt router's DPO spec: the same agent and target as prompt-router-sft.yaml, trained on
+# preference pairs. A pair is a reply a reviewer marked wrong: the target its field labels spell
+# out is preferred, and the reply the model gave is rejected. Only the final answer is compared.
+
+agent: agent
+
+select:
+  include: [router-wrong, router-corrected]   # spans whose reply a person corrected: each makes a pair
+  exclude: [router-needs-review]
+  holdout: evals/vitest/route-held-out.eval.jsonl
+
+# target() returns the corrected reply and, when the model's reply differs, that reply as rejected.
+target:
+  script: training/router.py
+
+train:
+  method: dpo
+  provider: fireworks
+  base_model: accounts/fireworks/models/glm-5p3-flash
+  dpo:
+    beta: 0.1                   # how far the tuned model may move from the base
+  lora_rank: 8
+  epochs: 1
+  batch_size: 8                 # pairs
+  learning_rate: 1.0e-5         # DPO moves a model the base already holds: about a tenth of SFT's
+  max_seq_len: 2048
+  seed: 0
+  validation_fraction: 0.1      # pairs held out for the test loss and preference accuracy
+  eval_every: 5
+
+evaluate:
+  max_tokens: 256
+  temperature: 0
