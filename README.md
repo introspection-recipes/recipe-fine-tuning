@@ -55,14 +55,14 @@ The Operator can run the terminal quick start for you. From the console's **Oper
 with `introspection operator training` in a checkout of this repository, ask it:
 
 ```text
-Read this Recipe's README and follow its "Quick start from the terminal" to fine-tune the agent
-on Fireworks. If the project already has the router-seed label, train on that instead of
-importing again. Check a sample of the data with me, run a 5-step trial training and report its
+Read this Recipe's README and follow its "Quick start from the terminal" to fine-tune the agent.
+If the project already has the router-seed label, train on that instead of importing again. Check a sample of the data with me, run a 5-step trial training and report its
 loss step by step, and ask me before running the full training or deploying anything.
 ```
 
-Swap "Fireworks" for Tinker or Baseten after changing the model ([Choose a provider](#choose-a-provider)).
-It works through its training phase's steps with you:
+It asks which provider and model to train, proposing the agent's own (Fireworks, from its
+`ai.model`; [Choose a provider](#choose-a-provider) lists the others), and works through its
+training phase's steps with you:
 
 1. **Connect**: asks which provider, then which of its models to tune (from `introspection models
    list --type training`), and checks the project holds the provider's key, or sends you to add one.
